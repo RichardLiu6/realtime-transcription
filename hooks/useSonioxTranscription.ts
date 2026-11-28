@@ -10,7 +10,7 @@ import { singleTargetLanguage } from "@/lib/meetingLanguages";
 import { NativeSocket, nativeStt, type SocketLike } from "@/lib/native/stt";
 import { meetingSubject, sonioxContext } from "@/lib/sonioxContext";
 import { getPipPrefs, setPipSupported } from "@/lib/native/pip";
-import { captureMeetingAudio } from "@/lib/tabAudio";
+import { captureMeetingAudio, isDesktopApp } from "@/lib/tabAudio";
 import { applyFixes, containsTerm, fixTranslations, originalFixes, translationFixes, type TermFix } from "@/lib/termFixes";
 
 const TARGET_SAMPLE_RATE = 16000;
@@ -1249,7 +1249,7 @@ export function useSonioxTranscription(options?: TranscriptionOptions) {
           displayStreamRef.current = display;
           display.getAudioTracks()[0].addEventListener("ended", () => {
             // "Stop sharing" in the browser: the mic goes on alone
-            if (sessionRef.current === session && displayStreamRef.current === display) setError(t("err_tab_audio_ended"));
+            if (sessionRef.current === session && displayStreamRef.current === display) setError(t(isDesktopApp() ? "err_desktop_audio_ended" : "err_tab_audio_ended"));
           });
         }
 

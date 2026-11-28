@@ -7,7 +7,7 @@ import { useLanguageName, useT } from "@/lib/i18n";
 import { primaryLanguageA } from "@/lib/meetingLanguages";
 import { useMeetingTopic } from "@/lib/useMeetingTopic";
 import { useCaptureSource } from "@/lib/useCaptureSource";
-import { CAPTURE_LABEL } from "@/lib/captureSource";
+import { CAPTURE_LABEL, tabHintKey } from "@/lib/captureSource";
 
 interface ReadyCardProps {
   translationMode: TranslationMode;
@@ -93,7 +93,7 @@ export default function ReadyCard({
             ))}
           </div>
           {capture.source === "tab" && (
-            <p className="mt-1.5 text-xs leading-snug text-gray-700">{t("ready_capture_tab_hint")}</p>
+            <p className="mt-1.5 text-xs leading-snug text-gray-700">{t(tabHintKey())}</p>
           )}
         </div>
       )}
