@@ -26,6 +26,9 @@ import StatusBar from "@/components/StatusBar";
 import TranscriptPanel from "@/components/TranscriptPanel";
 import PresentationPanel from "@/components/PresentationPanel";
 import PresentationMode, { usePresentationMode } from "@/components/PresentationMode";
+import CaptionOverlay from "@/components/captions/CaptionOverlay";
+import CaptionWindowButton from "@/components/captions/CaptionWindowButton";
+import { useCaptionWindow } from "@/lib/captionWindow";
 import LiveShareButton from "@/components/LiveShareButton";
 import MeetingSaveControls from "@/components/MeetingSaveControls";
 import PhoneChrome from "@/components/phone/PhoneChrome";
@@ -430,6 +433,12 @@ export default function Home() {
   // Projector view of the same state (button in the status bar, or F);
   // recording carries on across entering and leaving it
   const presentation = usePresentationMode();
+  // 悬浮字幕: the latest captions in an always-on-top window over the
+  // meeting app (Document PiP / the Electron overlay), same live state
+  const captionWindow = useCaptionWindow(t("caption_window"));
+  const captionToggle = captionWindow.supported
+    ? { open: !!captionWindow.win, onToggle: captionWindow.toggle }
+    : undefined;
 
   // With the names the user sees: the given name, or the default one in
   // the current interface language ("说话人 1"), not the engine's "Speaker N"
@@ -629,6 +638,7 @@ export default function Home() {
             ) : undefined
           }
           fixButton={<TermFixButton {...termFix} />}
+          captionButton={captionToggle ? <CaptionWindowButton {...captionToggle} /> : undefined}
           shareButton={
             shareable && liveShare.available ? (
               <LiveShareButton
@@ -759,6 +769,7 @@ export default function Home() {
           <DesktopFloatingBar
             {...sharedProps}
             collapsible={desktopLayout === "sidebar"}
+            captions={captionToggle}
             {...(desktopLayout === "sidebar" ? { buttonStyle: fabStyle } : {})}
           />
         </div>
@@ -773,6 +784,21 @@ export default function Home() {
         }}
         onDismiss={autoStopper.dismiss}
       />
+
+      {captionWindow.win && (
+        <CaptionOverlay
+          win={captionWindow.win}
+          entries={entries}
+          speakers={speakers}
+          translationMode={translationMode}
+          languageA={languageA}
+          languageB={languageB}
+          targetLangs={targetLangs}
+          recordingState={recordingState}
+          paused={paused}
+          onClose={captionWindow.close}
+        />
+      )}
 
       {presentation.open && (
         <PresentationMode
