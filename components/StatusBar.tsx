@@ -69,6 +69,8 @@ interface StatusBarProps {
   onPresent?: () => void;
   // Live caption sharing button (multilingual mode only)
   shareButton?: ReactNode;
+  // 悬浮字幕 (desktop browsers with Document PiP, the Electron app)
+  captionButton?: ReactNode;
   // 现场修正 (components/TermFix.tsx)
   fixButton?: ReactNode;
   // Saved meetings: save status + audio switch, and the "My meetings" link
@@ -178,6 +180,7 @@ export default function StatusBar({
   t3poEnabled = false,
   onPresent,
   shareButton,
+  captionButton,
   fixButton,
   saveControls,
   meetingsLink = false,
@@ -286,6 +289,7 @@ export default function StatusBar({
           {saveControls}
           {fixButton}
           {shareButton}
+          {captionButton}
           {onPresent && (
             <Tooltip>
               <TooltipTrigger asChild>

@@ -176,6 +176,13 @@ Central logic for the entire app:
 - `components/FeedbackForm.tsx` (`topic` "general" | "pip", optional `context()` for the caller's state) → `POST /api/feedback` → Postgres `feedback` (same database; id, lower-cased email, time, topic, message, context jsonb). Logged-in users only (guests 403 `guest`, no database 503); message 1–2000 chars, topic from `FEEDBACK_TOPICS`, context over 4 KB dropped, 20 per user per day (`lib/rateLimit.ts`). The form always adds interface locale, user agent, viewport, `nativeApp` and page path.
 - Entry points: phone settings (意见反馈 row → bottom sheet), desktop user menu (the popover turns into the form). PiP mounts its own `topic="pip"` form. Admin page section 意见反馈: latest 200 (`/api/admin/feedback`), context as key: value chips.
 
+### Floating captions (悬浮字幕, desktop) (`components/captions/`, `lib/captionWindow.ts`)
+
+- Zoom-style translated caption bar that stays on top of every app (Zoom / Lark / Meet desktop meetings). 悬浮字幕 button in the desktop status bar and the floating toolbar (`CaptionWindowButton`), only where the window can open; toggles open / closed (`aria-pressed`). Not the iOS app's PiP (`CaptionPip.swift`), which has its own pipeline.
+- `useCaptionWindow()` (`lib/captionWindow.ts`): Chrome / Edge → Document Picture-in-Picture (`documentPictureInPicture.requestWindow`, 760×200, needs the click); the Electron desktop app (`window.ablDesktop?.isElectron`) → `window.open("about:blank", "abl-captions", "popup,width=900,height=180")`, which the shell turns into a frameless, transparent, always-on-top overlay — keep that name and those features. Anything else (Safari, Firefox, touch devices, the mobile app) → no button. The page's stylesheets (and `<html>` / `<body>` classes) are copied into the window, the overlay is a React portal into its body (Chrome's Spotify-miniplayer pattern), so it is the same JS context: it follows the live state and recording is untouched. Closed by its ✕, the window's own close (`pagehide`, plus a 1 s `closed` check for the popup) or the page going away.
+- `CaptionOverlay`: the latest 1–3 sentences (行数), the one being spoken included; each in the chosen language large (`sentenceIn`: the original when spoken in it, else the translation; provisional = dotted underline, live tail lighter — `Caption` from PresentationMode) with the original small above it (原文 toggle = translation only when off), speaker name in its light color once per turn. Language picker = `meetingLanguages` (default: one-way → language B, else the interface language when the meeting has it, `captionLanguage`); transcribe-only shows the originals, no picker. A−/A+ 14–40 px. Settings on hover (shown 4 s at first), over the text so it never moves; dark translucent background (opaque in PiP); Electron drags it by the background (`-webkit-app-region`). localStorage `captionFontSize`, `captionLines`, `captionLanguage`, `captionShowOriginal`.
+- Tested with Playwright (headless Chromium has Document PiP; the PiP window is a page of the context): open, live tail and translation from a mocked Soniox WebSocket, language switch, translation only, 3 lines, close by ✕ and by the window, reopen.
+
 ### Presentation (projector) mode (`components/PresentationMode.tsx`)
 
 - Not the multilingual mode above: a full-screen caption view of the page's state for a meeting-room projector. Opened by the 演示模式 button in the status bar (the one bar every layout, incl. mobile, shows) or `F` (ignored while typing in a text field); Esc / F / the exit button close it. `usePresentationMode()` requests the Fullscreen API when available (else a full-viewport overlay) and leaves the mode when the browser leaves full screen (its Esc never reaches the page). Only displays: recording keeps running when entering or leaving; Start/Stop in the strip call the page's handlers.
@@ -282,6 +289,7 @@ Central logic for the entire app:
 │                            #   upright and ≥ 4.5:1 contrast; <ReadyCard> when empty
 ├── <PresentationPanel>      # Multilingual table / cards (instead of TranscriptPanel); also the /live viewer
 ├── <MeetingSaveControls>    # Status bar: save status (link to the meeting) + 录音存档 switch
+├── <CaptionOverlay>         # 悬浮字幕: portal into a Document PiP / Electron overlay window
 └── <PresentationMode>       # Full-screen projector captions (overlay, F / Esc)
 ```
 
