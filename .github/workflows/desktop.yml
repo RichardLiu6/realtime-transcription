@@ -6,6 +6,8 @@ name: Desktop
 
 on:
   push:
+    # Listing tags alone would skip branch pushes; paths don't apply to tags
+    branches: ["**"]
     paths: ["desktop/**", ".github/workflows/desktop.yml"]
     tags: ["desktop-v*"]
   workflow_dispatch:
