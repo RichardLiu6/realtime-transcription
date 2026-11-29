@@ -7,6 +7,7 @@
 
 import { useMemo, useState } from "react";
 import PauseButton from "@/components/PauseButton";
+import CaptionWindowButton from "@/components/captions/CaptionWindowButton";
 import {
   Mic,
   Square,
@@ -76,6 +77,8 @@ interface DesktopFloatingBarProps {
   collapsible?: boolean;
   // How the round button shows: faded until hovered, or not at all
   buttonStyle?: FabStyle;
+  // 悬浮字幕 toggle (absent where the caption window can't open)
+  captions?: { open: boolean; onToggle: () => void };
 }
 
 export default function DesktopFloatingBar(props: DesktopFloatingBarProps) {
@@ -290,6 +293,8 @@ export default function DesktopFloatingBar(props: DesktopFloatingBarProps) {
             </PopoverContent>
           </Popover>
         )}
+
+        {props.captions && <CaptionWindowButton {...props.captions} iconOnly />}
 
         {/* Export / New Meeting */}
         {props.hasEntries && isIdle && (

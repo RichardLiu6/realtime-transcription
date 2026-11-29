@@ -391,6 +391,10 @@ const en = {
   // Presentation (projector) mode, multilingual cards, ready card
   "present": "Present",
   "present_title": "Presentation mode (F)",
+  "caption_window": "Floating captions",
+  "caption_window_title": "A caption bar that stays on top of Zoom, Meet and every other app",
+  "caption_window_close": "Close floating captions",
+  "caption_lines": "Lines",
   "present_exit": "Exit presentation (Esc)",
   "present_exit_touch": "Exit presentation",
   "present_controls": "Presentation controls",
@@ -865,6 +869,10 @@ const zh: Record<TranslationKey, string> = {
   // Presentation (projector) mode, multilingual cards, ready card
   "present": "演示模式",
   "present_title": "演示模式（F）",
+  "caption_window": "悬浮字幕",
+  "caption_window_title": "一条始终置顶的字幕条，浮在 Zoom、飞书、Meet 等所有软件上方",
+  "caption_window_close": "关闭悬浮字幕",
+  "caption_lines": "行数",
   "present_exit": "退出演示（Esc）",
   "present_exit_touch": "退出演示",
   "present_controls": "演示控制",
@@ -1337,6 +1345,10 @@ const es: Record<TranslationKey, string> = {
   // Presentation (projector) mode, multilingual cards, ready card
   "present": "Presentar",
   "present_title": "Modo presentación (F)",
+  "caption_window": "Subtítulos flotantes",
+  "caption_window_title": "Una barra de subtítulos siempre visible sobre Zoom, Meet y cualquier otra aplicación",
+  "caption_window_close": "Cerrar subtítulos flotantes",
+  "caption_lines": "Líneas",
   "present_exit": "Salir de la presentación (Esc)",
   "present_exit_touch": "Salir de la presentación",
   "present_controls": "Controles de presentación",
@@ -1809,6 +1821,10 @@ const vi: Record<TranslationKey, string> = {
   // Presentation (projector) mode, multilingual cards, ready card
   "present": "Trình chiếu",
   "present_title": "Chế độ trình chiếu (F)",
+  "caption_window": "Phụ đề nổi",
+  "caption_window_title": "Thanh phụ đề luôn nằm trên Zoom, Meet và mọi ứng dụng khác",
+  "caption_window_close": "Đóng phụ đề nổi",
+  "caption_lines": "Số dòng",
   "present_exit": "Thoát trình chiếu (Esc)",
   "present_exit_touch": "Thoát trình chiếu",
   "present_controls": "Điều khiển trình chiếu",
