@@ -1,0 +1,68 @@
+# electron-builder: macOS dmg (universal: Apple silicon + Intel) and Windows
+# NSIS installer. Signing / notarization read their credentials from the
+# environment (see README.md); without them the builds are unsigned.
+appId: com.americanbestlife.translate.desktop
+productName: ABL Translate
+copyright: American Best Life
+directories:
+  output: dist
+  buildResources: build
+files:
+  - src/**
+  - package.json
+asar: true
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: universal
+    # The zip is what electron-updater downloads on macOS
+    - target: zip
+      arch: universal
+  icon: build/icon.png
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  minimumSystemVersion: "13.0"
+  extendInfo:
+    NSMicrophoneUsageDescription: ABL Translate 需要麦克风来转录会议。ABL Translate uses the microphone to transcribe meetings.
+    NSAudioCaptureUsageDescription: ABL Translate 需要录制系统声音来转录 Zoom、飞书、Teams 等会议软件。ABL Translate records system audio to transcribe Zoom, Lark, Teams and other meeting apps.
+    NSScreenCaptureUsageDescription: ABL Translate 只取系统声音，画面不会被保存或上传。ABL Translate only uses the system sound; the picture is never stored or sent.
+    NSCameraUsageDescription: ABL Translate 不使用摄像头。ABL Translate does not use the camera.
+  # Signing: CSC_LINK + CSC_KEY_PASSWORD (Developer ID Application .p12).
+  # Notarization runs by itself once APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD +
+  # APPLE_TEAM_ID (or APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_ISSUER) are set
+
+dmg:
+  artifactName: ABL-Translate-${version}-mac.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  icon: build/icon.png
+  # Signing: CSC_LINK + CSC_KEY_PASSWORD (.pfx), or azureSignOptions for
+  # Azure Trusted Signing — see README.md
+
+nsis:
+  artifactName: ABL-Translate-${version}-win.${ext}
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  shortcutName: ABL Translate
+
+linux:
+  target: [dir]
+  category: Office
+
+# Auto-update feed: GitHub Releases of this repository (latest.yml /
+# latest-mac.yml are uploaded with the installers by `--publish always`)
+publish:
+  provider: github
+  owner: RichardLiu6
+  repo: realtime-transcription
+  releaseType: release
+  # Tags desktop-v<version>, apart from anything else in the repo
+  tagNamePrefix: desktop-v

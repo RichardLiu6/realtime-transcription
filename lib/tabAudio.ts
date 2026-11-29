@@ -6,6 +6,13 @@
 
 import { t } from "@/lib/i18n";
 
+// The Electron desktop app (desktop/): its shell answers getDisplayMedia with
+// the whole computer's sound, no picker, so the "tab" source is system sound
+// there and is labelled so (lib/captureSource.ts)
+export function isDesktopApp(): boolean {
+  return typeof window !== "undefined" && !!(window as unknown as { ablDesktop?: { isElectron?: boolean } }).ablDesktop?.isElectron;
+}
+
 export function canCaptureTabAudio(): boolean {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) return false;
   // Phones and tablets have no tab sharing (and the app captures natively)
@@ -36,13 +43,13 @@ export async function captureMeetingAudio(): Promise<MediaStream> {
     } as DisplayMediaStreamOptions);
   } catch (error) {
     if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError")) {
-      throw new Error(t("err_tab_audio_cancelled"));
+      throw new Error(t(isDesktopApp() ? "err_desktop_audio_cancelled" : "err_tab_audio_cancelled"));
     }
     throw error;
   }
   if (stream.getAudioTracks().length === 0) {
     stream.getTracks().forEach((track) => track.stop());
-    throw new Error(t("err_tab_audio_none"));
+    throw new Error(t(isDesktopApp() ? "err_desktop_audio_none" : "err_tab_audio_none"));
   }
   return stream;
 }

@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // The mobile app shell (Capacitor, native projects)
     "mobile/**",
+    // The desktop app shell (Electron, CommonJS)
+    "desktop/**",
   ]),
 ]);
 

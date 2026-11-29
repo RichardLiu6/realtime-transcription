@@ -1,2 +1,4 @@
 # The mobile app shell (Capacitor) at the repo root only — not components/mobile
 /mobile
+# The desktop app shell (Electron)
+/desktop
