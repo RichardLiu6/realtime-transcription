@@ -49,13 +49,23 @@ ABL_URL=http://localhost:3000 npm start  # a local dev server (npm run dev at th
 ## Build
 
 ```bash
-npm run dist:mac   # dist/ABL-Translate-<version>-mac.dmg (+ .zip for updates), universal
-npm run dist:win   # dist/ABL-Translate-<version>-win.exe (NSIS, x64 + arm64)
+npm run dist:mac   # dist/ABL-Translate-<version>-mac-arm64.dmg and -mac-x64.dmg (+ .zip for updates)
+npm run dist:win   # dist/ABL-Translate-<version>-win.exe (NSIS, x64; Windows on ARM runs it emulated)
 ```
 
 macOS builds need a Mac, Windows builds Windows (or CI). GitHub Actions
 (`.github/workflows/desktop.yml`) builds both on every push touching `desktop/`
-and keeps them as artifacts (Actions → Desktop → the run → Artifacts).
+and keeps them as artifacts (Actions → Desktop → the run → Artifacts):
+`abl-translate-mac-apple-silicon` (M1 and later), `abl-translate-mac-intel`,
+`abl-translate-windows`, one installer each, stored uncompressed.
+
+Size: about 100 MB per installer. Electron ships its own Chromium; that is the
+floor (a system-webview shell such as Tauri is ~10 MB, but macOS's WebKit
+can't capture system audio through getDisplayMedia, which is why this is
+Electron). A universal Mac app or a combined x64 + arm64 Windows installer
+doubles it, so each chip gets its own download. Artifacts download from
+GitHub's storage and need a GitHub login; for colleagues, publish a Release
+(below) or put the installers on a company download link.
 
 ## Release (auto-update)
 

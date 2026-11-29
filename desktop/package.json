@@ -9,8 +9,8 @@
   "scripts": {
     "start": "electron .",
     "dev": "ABL_URL=http://localhost:3000 electron .",
-    "dist:mac": "electron-builder --mac --universal",
-    "dist:win": "electron-builder --win --x64 --arm64",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
     "dist:dir": "electron-builder --dir"
   },
   "dependencies": {

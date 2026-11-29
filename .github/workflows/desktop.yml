@@ -22,15 +22,9 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            target: --mac --universal
-            artifact: abl-translate-mac
-            files: |
-              desktop/dist/*.dmg
-              desktop/dist/*.zip
+            target: --mac
           - os: windows-latest
             target: --win
-            artifact: abl-translate-windows
-            files: desktop/dist/*.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -68,8 +62,26 @@ jobs:
           [ -z "$APPLE_ID" ] && unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
           if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then PUBLISH=always; else PUBLISH=never; fi
           npx electron-builder ${{ matrix.target }} --publish $PUBLISH
+      # One artifact per installer, so each downloads on its own (an artifact
+      # is always a zip; dmg / exe are already compressed)
       - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-latest'
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.files }}
+          name: abl-translate-mac-apple-silicon
+          path: desktop/dist/*-mac-arm64.dmg
+          compression-level: 0
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-latest'
+        with:
+          name: abl-translate-mac-intel
+          path: desktop/dist/*-mac-x64.dmg
+          compression-level: 0
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-latest'
+        with:
+          name: abl-translate-windows
+          path: desktop/dist/*.exe
+          compression-level: 0
           retention-days: 30
