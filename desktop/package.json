@@ -1,0 +1,23 @@
+{
+  "name": "abl-translate-desktop",
+  "productName": "ABL Translate",
+  "version": "0.1.0",
+  "description": "ABL Translate desktop app: the live site plus system audio and floating captions",
+  "private": true,
+  "main": "src/main.js",
+  "author": "American Best Life",
+  "scripts": {
+    "start": "electron .",
+    "dev": "ABL_URL=http://localhost:3000 electron .",
+    "dist:mac": "electron-builder --mac --universal",
+    "dist:win": "electron-builder --win --x64 --arm64",
+    "dist:dir": "electron-builder --dir"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.3.0",
+    "electron-builder": "26.18.0"
+  }
+}

@@ -25,7 +25,7 @@ const FONT_SIZES = [20, 24, 28, 32, 40, 48, 56, 64, 80];
 const DEFAULT_FONT_SIZE = 32;
 
 // Every text color is ≥ 7:1 on its background (WCAG AAA), the live tail too
-interface ThemeColors {
+export interface ThemeColors {
   bg: string;
   text: string;
   translation: string;
@@ -36,7 +36,7 @@ interface ThemeColors {
   // Speaker colors are the 700 shades (for white); dark themes need light ones
   lightSpeakers: boolean;
 }
-const THEMES: Record<PresentTheme, ThemeColors> = {
+export const THEMES: Record<PresentTheme, ThemeColors> = {
   dark: {
     bg: "#0a0a0a",
     text: "#f5f5f5",
@@ -70,8 +70,8 @@ const THEMES: Record<PresentTheme, ThemeColors> = {
 };
 
 // The 300 shades of SPEAKER_COLORS (same hue per speaker), for dark
-// backgrounds — keep in step with that list
-const LIGHT_SPEAKER_COLORS: Record<string, string> = {
+// backgrounds — keep in step with that list (also the floating caption bar)
+export const LIGHT_SPEAKER_COLORS: Record<string, string> = {
   "#1d4ed8": "#93c5fd",
   "#047857": "#6ee7b7",
   "#7e22ce": "#d8b4fe",
@@ -201,8 +201,9 @@ interface PresentationModeProps {
 }
 
 // One sentence's text: confirmed part, lighter live tail; a provisional
-// translation keeps the dotted underline used everywhere else (not a fade)
-function Caption({ s, colors }: { s: SentenceText; colors: ThemeColors }) {
+// translation keeps the dotted underline used everywhere else (not a fade).
+// Also used by the floating caption bar (components/captions/).
+export function Caption({ s, colors }: { s: SentenceText; colors: ThemeColors }) {
   return (
     <>
       <span
