@@ -154,7 +154,10 @@ export default function Drawer({
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
-        className="safe-top absolute inset-y-0 left-0 flex w-[84%] max-w-sm flex-col bg-background shadow-2xl outline-none"
+        className={`safe-top absolute inset-y-0 left-0 flex w-[84%] max-w-sm flex-col bg-background outline-none ${
+          // Closed, its shadow would still fall on the page's left edge
+          shown ? "shadow-2xl" : ""
+        }`}
         style={{
           transform: drag !== null ? `translateX(${drag - panelWidth}px)` : open ? "translateX(0)" : "translateX(-100%)",
           transition: drag === null ? "transform 250ms cubic-bezier(0.32, 0.72, 0, 1)" : "none",
@@ -301,7 +304,7 @@ function DrawerBody({
       <button
         type="button"
         onClick={onSettings}
-        className="flex items-center gap-3 border-t border-border px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-left"
+        className="flex items-center gap-3 border-t border-border px-4 pb-[max(0.75rem,var(--safe-bottom))] pt-3 text-left"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-foreground text-sm font-semibold text-background">
           {(userName || "?").slice(0, 1).toUpperCase()}
