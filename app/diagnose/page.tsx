@@ -53,6 +53,9 @@ function figures(r: CheckResult, t: T): string[] {
     if (n("total") !== undefined) out.push(t("dg_total", { ms: n("total")! }));
     if (n("modelMs") !== undefined) out.push(t("dg_model_ms", { ms: n("modelMs")! }));
     if (d.model) out.push(String(d.model));
+  } else if (d.tries) {
+    // Lark / platform: both tries (the faster counts; a cold start shows here)
+    out.push(`${d.tries} ms`);
   }
   return out;
 }

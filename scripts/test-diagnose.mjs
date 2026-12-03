@@ -63,8 +63,11 @@ async function setup(browser, { bad = false, phone = false, token = userToken } 
     await r.fulfill({ json: { translatedText: "Hello everyone, let's start the meeting now.", model: "bytedance-seed/seed-2.0-mini", latencyMs: 350 } });
   });
   await page.route("https://accounts.larksuite.com/**", (r) => (bad ? r.abort("connectionrefused") : r.fulfill({ status: 200, body: "lark" })));
+  let platformHits = 0;
   await page.route("https://ai.americanbestlife.com/**", async (r) => {
-    if (bad) await sleep(3500);
+    // Bad: slow every time. Healthy: a cold start (first answer 3.5 s), then
+    // fast — must still read ok, the faster try counts
+    if (bad || platformHits++ === 0) await sleep(3500);
     await r.fulfill({ status: 200, body: "platform" });
   });
   await page.route("**/api/feedback", async (r) => {
@@ -114,6 +117,7 @@ const browser = await chromium.launch();
   await runCheck(page);
   expect((await page.locator("[data-diagnose-verdict]").getAttribute("data-diagnose-verdict")) === "good", "healthy: verdict good");
   for (const id of ["server", "soniox", "translate", "lark", "platform"]) expect((await status(page, id)) === "ok", `healthy: ${id} ok`);
+  expect(/\d+ \/ \d+/.test(await page.locator('[data-check="platform"]').innerText()), "platform: cold start ignored, both tries shown");
   expect(soniox.start?.model === "stt-rt-v6" && soniox.start?.api_key === "test-key", "soniox: real start message with the temporary key");
   expect(soniox.frames === 30 && soniox.ended, `soniox: 3 s of silence (${soniox.frames} frames) then end of audio`);
   expect(/seed-2\.0-mini/.test(await page.locator('[data-check="translate"]').innerText()), "translate: model shown");
