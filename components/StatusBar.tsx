@@ -3,23 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AUTO_STOP_MIN } from "@/hooks/useAutoStop";
 import { useRouter } from "next/navigation";
-import {
-  Loader2,
-  LogOut,
-  User,
-  Shield,
-  PanelLeft,
-  LayoutDashboard,
-  Move,
-  AudioLines,
-  TimerOff,
-  Settings2,
-  ChevronDown,
-  MonitorPlay,
-  FolderClock,
-  KeyRound,
-  MessageSquare,
-} from "lucide-react";
+import { Loader2, LogOut, User, Shield, PanelLeft, LayoutDashboard, Move, AudioLines, TimerOff, Settings2, ChevronDown, MonitorPlay, FolderClock, KeyRound, MessageSquare, Wifi } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -545,6 +529,17 @@ export default function StatusBar({
                         {t("api_tokens")}
                       </a>
                     )}
+                    {/* Connection check: guests too (new tab keeps the recording) */}
+                    <a
+                      href="/diagnose"
+                      target="_blank"
+                      rel="noopener"
+                      data-diagnose-link
+                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
+                    >
+                      <Wifi className="size-3.5" aria-hidden />
+                      {t("dg_menu")}
+                    </a>
                     {!isGuest && (
                       <button
                         type="button"
