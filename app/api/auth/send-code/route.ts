@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
 
     // Send OTP via Resend
     const fromAddress = process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
-    const { error } = await getResend().emails.send({
+    const { data, error } = await getResend().emails.send({
       from: fromAddress,
       to: normalizedEmail,
       subject: "登录验证码 - 实时转录",
@@ -64,6 +64,12 @@ export async function POST(request: NextRequest) {
         { status: 500 }
       );
     }
+
+    // Resend accepted the mail: log its id and the recipient's domain only
+    // (not the address), so a missing code can be traced in Resend's logs.
+    console.log(
+      `[send-code] sent id=${data?.id ?? "?"} domain=${normalizedEmail.split("@")[1] ?? "?"}`
+    );
 
     return NextResponse.json({ challengeToken });
   } catch (err) {
