@@ -33,5 +33,6 @@
 
 ## #8 [2026-12-03] 国内可用性：163 同事收不到验证码 — 进行中
 - 已查：Resend 无发往 163 的记录 → 请求没到服务器；vercel.app 域名在国内被墙（long-term.md）。已上线免登录检测页，待同事用 https://translate.americanbestlife.com/diagnose 测并发送结果
+- 邮件不是卡点：2026-12-03 用线上同款验证码邮件发到 QQ 邮箱，Resend 已送达、进收件箱（国内邮箱可收）
 - 发版后跑 `node scripts/probe-china.mjs`（必需项过半节点不通则退出码 1）
 - 备选（Soniox 国内不通时才需要）：讯飞 / 字节火山语音识别作为第三个引擎（类似 R2T2 接入）；个别运营商不稳可考虑国内加速
