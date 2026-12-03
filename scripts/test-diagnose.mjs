@@ -218,14 +218,28 @@ const browser = await chromium.launch();
   await page.getByRole("button", { name: "发送验证码" }).click();
   await page.waitForTimeout(500);
   expect((await page.locator("[data-login-error]").count()) === 0, "login: error cleared while sending");
-  await page.locator("[data-login-error]").waitFor({ timeout: 20000 });
-  expect((await page.locator("[data-login-error]").innerText()).includes("连不上服务器"), "login: hanging request gives up after 15 s with the same message");
-  // Code sent: the link stays available under the code field
+  await page.locator("[data-login-retrying]").waitFor({ timeout: 12000 });
+  expect(true, "login: 'trying again' shown after the first try times out");
+  await page.locator("[data-login-error]").waitFor({ timeout: 35000 });
+  expect((await page.locator("[data-login-error]").innerText()).includes("连不上服务器"), "login: hanging server: 3 tries of 8 s, then the same message");
+  // One dropped connection, then through: the user just gets the code
+  // field, with a note that only the latest email's code works
   await page.unroute("**/api/auth/send-code");
-  await page.route("**/api/auth/send-code", (r) => r.fulfill({ json: { challengeToken: "x" } }));
+  let sendTries = 0;
+  await page.route("**/api/auth/send-code", (r) => (++sendTries === 1 ? r.abort("connectionreset") : r.fulfill({ json: { challengeToken: "x" } })));
   await page.getByRole("button", { name: "发送验证码" }).click();
   await page.getByPlaceholder(/验证码/).waitFor();
+  expect(sendTries === 2, `login: dropped send-code retried (${sendTries} tries)`);
+  expect((await page.locator("[data-login-error]").count()) === 0, "login: no error after a successful retry");
+  expect(await page.locator("[data-login-multi-send]").isVisible(), "login: 'use the latest email' note after a resend");
   expect(await page.locator("[data-login-diagnose]").isVisible(), "login: check link under the code field");
+  // An HTTP error is an answer: never retried
+  let verifyTries = 0;
+  await page.route("**/api/auth/verify-code", (r) => (verifyTries++, r.fulfill({ status: 400, json: { code: "code_wrong" } })));
+  await page.getByPlaceholder(/验证码/).fill("123456");
+  await page.getByRole("button", { name: /登录/ }).click();
+  await page.locator("[data-login-error]").waitFor();
+  expect(verifyTries === 1, `login: HTTP error answered once, not retried (${verifyTries})`);
   await context.close();
 }
 

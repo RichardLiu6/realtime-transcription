@@ -577,6 +577,8 @@ const en = {
   "dg_signed_out_short": "Signed out (translation skipped, speech recognition reachability only)",
   "dg_back_login": "Back to sign-in",
   "login_check_network": "Didn't get a code? Check your network",
+  "login_retrying": "Slow connection, trying again…",
+  "login_latest_code": "If you got more than one email, use the code in the latest one.",
   "login_unreachable": "Can't reach our server. It may be this network — try mobile data, or run a connection check.",
 };
 
@@ -1132,6 +1134,8 @@ const zh: Record<TranslationKey, string> = {
   "dg_signed_out_short": "未登录（翻译已跳过，语音识别只测连通）",
   "dg_back_login": "返回登录",
   "login_check_network": "收不到验证码？检测网络",
+  "login_retrying": "网络较慢，正在重试…",
+  "login_latest_code": "如果收到多封验证码邮件，请用最新一封里的验证码。",
   "login_unreachable": "连不上服务器，可能是当前网络的问题。可以换手机流量试试，或检测一下网络。",
 };
 
@@ -1685,6 +1689,8 @@ const es: Record<TranslationKey, string> = {
   "dg_signed_out_short": "Sin sesión (traducción omitida, reconocimiento de voz solo conexión)",
   "dg_back_login": "Volver al inicio de sesión",
   "login_check_network": "¿No le llega el código? Compruebe la red",
+  "login_retrying": "Conexión lenta, reintentando…",
+  "login_latest_code": "Si recibió más de un correo, use el código del más reciente.",
   "login_unreachable": "No se puede conectar con nuestro servidor. Puede ser esta red: pruebe con datos móviles o compruebe la conexión.",
 };
 
@@ -2238,6 +2244,8 @@ const vi: Record<TranslationKey, string> = {
   "dg_signed_out_short": "Chưa đăng nhập (bỏ qua dịch, nhận dạng giọng nói chỉ kiểm tra kết nối)",
   "dg_back_login": "Quay lại đăng nhập",
   "login_check_network": "Không nhận được mã? Kiểm tra mạng",
+  "login_retrying": "Kết nối chậm, đang thử lại…",
+  "login_latest_code": "Nếu nhận được nhiều email, hãy dùng mã trong email mới nhất.",
   "login_unreachable": "Không kết nối được máy chủ. Có thể do mạng này — hãy thử dữ liệu di động hoặc kiểm tra mạng.",
 };
 

@@ -16,23 +16,40 @@ const AUTH_CODES = [
 
 type Stage = "email" | "code" | "meeting";
 
-// From some networks (mainland China) our server may not answer at all and
-// a plain fetch would spin for minutes: give up after 15 s and say so
-const TIMEOUT_MS = 15000;
+// From mainland China a connection to our server sometimes stalls (TLS
+// handshake timeouts, ~1 in 10 in Globalping probes, 2026-12-03) and a
+// plain fetch would spin for minutes. Each try gives up after 8 s and a
+// failed connection is tried again — a second try nearly always gets
+// through; after 3 tries (≤ ~25 s) the page says it can't reach the server.
+// Only network failures are retried: any HTTP answer, error or not, means
+// the server got the request.
+const TRY_TIMEOUT_MS = 8000;
+const TRIES = 3;
 
-async function postJson(url: string, body: unknown): Promise<Response> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  try {
-    return await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-  } finally {
-    clearTimeout(timer);
+// onRetry: told before every extra try (a resent code means a new email)
+async function postJson(url: string, body: unknown, onRetry?: (attempt: number) => void): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= TRIES; attempt++) {
+    if (attempt > 1) {
+      onRetry?.(attempt);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), TRY_TIMEOUT_MS);
+    try {
+      return await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      });
+    } catch (e) {
+      lastError = e;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw lastError;
 }
 
 export default function LoginPage() {
@@ -50,13 +67,19 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   // The last request got no answer: point at the connection check
   const [unreachable, setUnreachable] = useState(false);
+  // Shown while a request is being tried again
+  const [retrying, setRetrying] = useState(false);
+  // send-code was tried more than once: an earlier try may also have sent
+  // an email, and only the latest code works (each send makes a new one)
+  const [multiSend, setMultiSend] = useState(false);
+  const onRetry = () => setRetrying(true);
 
   const handleJoinMeeting = async () => {
     setError("");
     setUnreachable(false);
     setLoading(true);
     try {
-      const res = await postJson("/api/auth/join-meeting", { code: meetingCode.trim() });
+      const res = await postJson("/api/auth/join-meeting", { code: meetingCode.trim() }, onRetry);
       const data = await res.json();
       if (!res.ok) {
         setError(authError(data, "login_join_failed"));
@@ -68,6 +91,7 @@ export default function LoginPage() {
       setUnreachable(true);
     } finally {
       setLoading(false);
+      setRetrying(false);
     }
   };
 
@@ -76,7 +100,11 @@ export default function LoginPage() {
     setUnreachable(false);
     setLoading(true);
     try {
-      const res = await postJson("/api/auth/send-code", { email: email.trim() });
+      setMultiSend(false);
+      const res = await postJson("/api/auth/send-code", { email: email.trim() }, () => {
+        onRetry();
+        setMultiSend(true);
+      });
       const data = await res.json();
       if (!res.ok) {
         setError(authError(data, "login_send_failed"));
@@ -89,6 +117,7 @@ export default function LoginPage() {
       setUnreachable(true);
     } finally {
       setLoading(false);
+      setRetrying(false);
     }
   };
 
@@ -97,7 +126,7 @@ export default function LoginPage() {
     setUnreachable(false);
     setLoading(true);
     try {
-      const res = await postJson("/api/auth/verify-code", { code: code.trim(), challengeToken });
+      const res = await postJson("/api/auth/verify-code", { code: code.trim(), challengeToken }, onRetry);
       const data = await res.json();
       if (!res.ok) {
         setError(authError(data, "login_verify_failed"));
@@ -109,6 +138,7 @@ export default function LoginPage() {
       setUnreachable(true);
     } finally {
       setLoading(false);
+      setRetrying(false);
     }
   };
 
@@ -257,6 +287,13 @@ export default function LoginPage() {
             </>
           )}
         </div>
+
+        {loading && retrying && (
+          <p data-login-retrying className="text-center text-sm text-muted-foreground">{t("login_retrying")}</p>
+        )}
+        {stage === "code" && multiSend && (
+          <p data-login-multi-send className="text-center text-sm text-muted-foreground">{t("login_latest_code")}</p>
+        )}
 
         {error && (
           <p role="alert" data-login-error className="text-center text-sm text-destructive">{error}</p>
