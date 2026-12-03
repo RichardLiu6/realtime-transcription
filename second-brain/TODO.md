@@ -1,6 +1,7 @@
 # TODO
 
-## #7 [2026-12-03] iOS 自动发 TestFlight（GitHub Actions，不用 Mac）— 待加密钥
+## #7 [2026-12-03] iOS 自动发 TestFlight（GitHub Actions，不用 Mac）— 待加密钥（不急：本地 Mac 已能传）
+- 2026-12-02 本地 session 用 `mobile/scripts/ios-testflight.sh` 传了 build 202612022216（含 PR #49 安全区 + 启动图），待真机确认；首次导出因 Apple 新版 PLA 未同意而失败，同意后自动生成了 iOS Distribution 证书
 - workflow `.github/workflows/ios-testflight.yml` 已写好；需 App Store Connect API 密钥（Admin 角色）→ 仓库 Secrets `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_P8`
 - 第一次运行前没验证过（云签名 / altool 上传）；失败看日志再修。安全区 + 启动图修复（PR #49）等这一个包
 

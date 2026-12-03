@@ -16,6 +16,25 @@ const AUTH_CODES = [
 
 type Stage = "email" | "code" | "meeting";
 
+// From some networks (mainland China) our server may not answer at all and
+// a plain fetch would spin for minutes: give up after 15 s and say so
+const TIMEOUT_MS = 15000;
+
+async function postJson(url: string, body: unknown): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default function LoginPage() {
   const t = useT();
   const authError = (data: { code?: string; error?: string }, fallback: TranslationKey) =>
@@ -29,16 +48,15 @@ export default function LoginPage() {
   const [challengeToken, setChallengeToken] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // The last request got no answer: point at the connection check
+  const [unreachable, setUnreachable] = useState(false);
 
   const handleJoinMeeting = async () => {
     setError("");
+    setUnreachable(false);
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/join-meeting", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: meetingCode.trim() }),
-      });
+      const res = await postJson("/api/auth/join-meeting", { code: meetingCode.trim() });
       const data = await res.json();
       if (!res.ok) {
         setError(authError(data, "login_join_failed"));
@@ -46,7 +64,8 @@ export default function LoginPage() {
       }
       window.location.href = "/";
     } catch {
-      setError(t("login_network_error"));
+      setError(t("login_unreachable"));
+      setUnreachable(true);
     } finally {
       setLoading(false);
     }
@@ -54,13 +73,10 @@ export default function LoginPage() {
 
   const handleSendCode = async () => {
     setError("");
+    setUnreachable(false);
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/send-code", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      });
+      const res = await postJson("/api/auth/send-code", { email: email.trim() });
       const data = await res.json();
       if (!res.ok) {
         setError(authError(data, "login_send_failed"));
@@ -69,7 +85,8 @@ export default function LoginPage() {
       setChallengeToken(data.challengeToken);
       setStage("code");
     } catch {
-      setError(t("login_network_error"));
+      setError(t("login_unreachable"));
+      setUnreachable(true);
     } finally {
       setLoading(false);
     }
@@ -77,13 +94,10 @@ export default function LoginPage() {
 
   const handleVerifyCode = async () => {
     setError("");
+    setUnreachable(false);
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/verify-code", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: code.trim(), challengeToken }),
-      });
+      const res = await postJson("/api/auth/verify-code", { code: code.trim(), challengeToken });
       const data = await res.json();
       if (!res.ok) {
         setError(authError(data, "login_verify_failed"));
@@ -91,7 +105,8 @@ export default function LoginPage() {
       }
       window.location.href = "/";
     } catch {
-      setError(t("login_network_error"));
+      setError(t("login_unreachable"));
+      setUnreachable(true);
     } finally {
       setLoading(false);
     }
@@ -244,7 +259,21 @@ export default function LoginPage() {
         </div>
 
         {error && (
-          <p className="text-center text-sm text-destructive">{error}</p>
+          <p role="alert" data-login-error className="text-center text-sm text-destructive">{error}</p>
+        )}
+
+        {/* No code / no answer: most often the network (the connection
+            check is public, no login needed) */}
+        {(stage === "code" || unreachable) && (
+          <p className="text-center text-sm">
+            <a
+              href="/diagnose"
+              data-login-diagnose
+              className={unreachable ? "font-medium text-foreground underline underline-offset-4" : "text-muted-foreground underline underline-offset-4 hover:text-foreground"}
+            >
+              {t("login_check_network")}
+            </a>
+          </p>
         )}
 
         <div className="pt-2 border-t border-border">

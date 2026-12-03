@@ -101,7 +101,7 @@ Audio goes directly from browser to the STT engine — the server never touches 
 - Admin gets both tokens: access to main app + admin panel
 - Main page displays "admin" as username
 
-**Middleware** (`middleware.ts`): All routes require `auth_token` except `/login`, `/admin/login`, `/api/auth/*`, `/api/admin/auth`, `/api/eval` (404 outside preview deployments), shared captions (`/live/*` and `GET /api/live/*`), `/api/cron/*` (checks `CRON_SECRET` itself), `/api/v1/*` (personal API token, checked by the routes), `/abl.mjs` (the CLI) and `/llms.txt` (the agent guide). Admin routes require `admin_token`.
+**Middleware** (`middleware.ts`): All routes require `auth_token` except `/login`, `/admin/login`, `/api/auth/*`, `/api/admin/auth`, `/api/eval` (404 outside preview deployments), shared captions (`/live/*` and `GET /api/live/*`), `/api/cron/*` (checks `CRON_SECRET` itself), `/api/v1/*` (personal API token, checked by the routes), `/abl.mjs` (the CLI), `/llms.txt` (the agent guide), `/diagnose` + `/api/ping` (connection check, for people who can't sign in) and `/api/feedback` (the route checks the sender: anonymous only for topic `diagnose`). Admin routes require `admin_token`.
 
 ### Core Hook: useSonioxTranscription.ts
 
@@ -173,8 +173,15 @@ Central logic for the entire app:
 
 ### Feedback (`lib/feedback.ts`)
 
-- `components/FeedbackForm.tsx` (`topic` "general" | "pip", optional `context()` for the caller's state) → `POST /api/feedback` → Postgres `feedback` (same database; id, lower-cased email, time, topic, message, context jsonb). Logged-in users only (guests 403 `guest`, no database 503); message 1–2000 chars, topic from `FEEDBACK_TOPICS`, context over 4 KB dropped, 20 per user per day (`lib/rateLimit.ts`). The form always adds interface locale, user agent, viewport, `nativeApp` and page path.
+- `components/FeedbackForm.tsx` (`topic` "general" | "pip", optional `context()` for the caller's state) → `POST /api/feedback` → Postgres `feedback` (same database; id, lower-cased email, time, topic, message, context jsonb). Logged-in users only (guests 403 `guest`, no database 503) — except topic `diagnose` (the connection check below), which anyone may send (signed out too: `/diagnose` is public), stored as `guest` (meeting code) or `anonymous`, 5 per IP per day; message 1–2000 chars, topic from `FEEDBACK_TOPICS`, context over 4 KB dropped, 20 per user per day (`lib/rateLimit.ts`). The form always adds interface locale, user agent, viewport, `nativeApp` and page path.
 - Entry points: phone settings (意见反馈 row → bottom sheet), desktop user menu (the popover turns into the form). PiP mounts its own `topic="pip"` form. Admin page section 意见反馈: latest 200 (`/api/admin/feedback`), context as key: value chips.
+
+### Connection check (网络检测, `/diagnose`, `lib/diagnose.ts`)
+
+- For users in mainland China (or anyone with network trouble): what this device and network can reach. Public — the people who need it may be the ones whose sign-in code never arrives. Signed out (`/api/auth/me` 401), translation is skipped (status `skip`, 登录后才能测) and speech recognition is a reachability test (`checkSonioxReach`: WebSocket + a start message without a key; Soniox's 401 answer is the proof, nothing billed); back link → /login. /login links to it (收不到验证码？检测网络) under the code field and after a sign-in request gets no answer (15 s timeout, 连不上服务器 message instead of a spinner); entry: desktop user menu (检测网络, new tab, guests too), phone settings → 通用 (hidden while recording: it leaves the page); or send the URL `/diagnose`.
+- 开始检测 runs, one at a time (so timings aren't contention), each with a timeout: **our server** — 5 × `GET /api/ping` (no database, returns `VERCEL_REGION`), median / worst; slow > 800 ms, some failed = unstable. **Speech recognition** — `/api/soniox-token`, then the real `wss://stt-rt.soniox.com` WebSocket, the normal start message (`stt-rt-v6`, pcm 16 kHz), 3 s of silence in real time, end of audio, wait for `finished`: key ms, connect ms, first answer ms; failure reasons token / connect / noresponse / dropped / error. Soniox bills the few seconds; they're attributed to the user through the key's `client_reference_id` (Soniox usage logs) and not reported to `/api/usage`. **Translation** — one real `/api/translate` zh → en, round trip + model + the model's own ms (OpenRouter is called from Vercel, never from the browser, so only this round trip matters). **Lark** (`accounts.larksuite.com`) and **company platform** (`ai.americanbestlife.com`) — an opaque `no-cors` fetch, 8 s: reachable / unreachable / timeout / slow > 3 s. Plus device info (app iOS / Android / browser via Capacitor, site, time zone, `navigator.connection`, user agent).
+- Verdict (`verdictOf`): server down / speech recognition down (red), translation down / slow / Lark sign-in blocked (amber), else green; each check explains a failure in plain words. Email OTP delivery can't be tested in the browser (only noted). 发送结果给管理员 posts the text report as the message and a compact structured copy as context (`/api/feedback` topic `diagnose`, shown as 网络检测 in the admin 意见反馈 section); 复制为文字 copies the same text.
+- Tested by `scripts/test-diagnose.mjs` (Playwright, a running build, `JWT_SECRET`): every outside service mocked — healthy, then Lark blocked, platform / server slow, Soniox silent, translation failing; sending; phone as a guest. Also signed out (skip / reachability / sending), the real routes signed out (ping public, general feedback refused, app still redirects) and /login's refused and hanging send-code.
 
 ### Floating captions (悬浮字幕, desktop) (`components/captions/`, `lib/captionWindow.ts`)
 
@@ -241,7 +248,8 @@ Central logic for the entire app:
 | `/api/meetings/[id]/recordings/[idx]` | GET | Play: signed Blob URL redirect / local file with Range |
 | `/api/admin/saved-meetings` | GET | Admin: content-free list of meetings |
 | `/api/admin/usage` | GET | Admin: usage and cost per user (`?month=YYYY-MM`) |
-| `/api/feedback` | POST | User feedback (logged-in users, 20/day) |
+| `/api/feedback` | POST | User feedback (logged-in users, 20/day; topic `diagnose` from anyone: `guest` / `anonymous`, 5 per IP a day) |
+| `/api/ping` | GET | Round-trip probe for `/diagnose` (no database) |
 | `/api/tokens` | GET/POST | My API tokens / create one (value returned once; 409 at 10) |
 | `/api/tokens/[id]` | DELETE | Revoke a token |
 | `/api/v1/meetings` | GET | Token auth: my + shared meetings (`?q=`) |
