@@ -175,7 +175,7 @@ export default function ComparePage() {
   const activeModels = COMPARE_MODELS.filter((m) => selectedModels.has(m.id));
 
   return (
-    <div className="flex h-screen flex-col bg-background">
+    <div className="safe-top safe-x flex h-dvh flex-col bg-background pb-[var(--safe-bottom)]">
       {/* Header */}
       <div className="border-b border-border px-4 py-3">
         <div className="flex items-center justify-between">

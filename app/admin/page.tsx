@@ -375,12 +375,12 @@ export default function AdminPage() {
   const th = "sticky top-0 z-[1] bg-muted px-2 py-1.5 font-medium";
 
   return (
-    <div className="flex h-dvh flex-col bg-muted/30 md:flex-row">
+    <div className="safe-x flex h-dvh flex-col bg-muted/30 md:flex-row">
       {/* Messages: a toast, so they never push the sections around */}
       {(error || success) && (
         <p
           role="status"
-          className={`fixed left-1/2 top-4 z-50 max-w-[90vw] -translate-x-1/2 rounded-md border bg-background px-4 py-2 text-sm shadow-lg ${
+          className={`fixed left-1/2 top-[calc(var(--safe-top)+1rem)] z-50 max-w-[90vw] -translate-x-1/2 rounded-md border bg-background px-4 py-2 text-sm shadow-lg ${
             error ? "border-destructive text-destructive" : "border-border text-green-700"
           }`}
         >
@@ -390,7 +390,9 @@ export default function AdminPage() {
 
       {/* Section list: one section at a time (remembered in the URL hash);
           a row of tabs on phones */}
-      <nav className="flex shrink-0 flex-col border-border bg-background max-md:border-b md:w-52 md:border-r">
+      {/* Phone app / iPhone: the white bar runs under the status bar, its
+          content starts below it (--safe-*: app/globals.css) */}
+      <nav className="safe-top flex shrink-0 flex-col border-border bg-background max-md:border-b md:w-52 md:border-r">
         <div className="flex items-center justify-between gap-2 px-3 pt-2 md:flex-col md:items-stretch md:px-4 md:pt-4 md:pb-1">
           <h1 className="text-sm font-bold text-foreground md:text-base">管理后台</h1>
           <Button asChild variant="outline" size="sm" className="shrink-0 md:w-full md:justify-start">
@@ -429,7 +431,7 @@ export default function AdminPage() {
         </div>
       </nav>
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-3 md:p-4">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-3 pb-[max(0.75rem,var(--safe-bottom))] md:p-4 md:pt-[max(1rem,var(--safe-top))] md:pb-[max(1rem,var(--safe-bottom))]">
           {section === "users" && (
             <>
           {/* Users: add in the header, one line per user */}
