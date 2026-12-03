@@ -33,6 +33,13 @@ export async function middleware(request: NextRequest) {
     pathname === "/abl.mjs" ||
     // How AI agents use that API (lib/agentGuide.ts), no token in it
     pathname === "/llms.txt" ||
+    // Connection check: for people who can't sign in (no code arrives)
+    // too. Signed out it skips what needs a login (app/diagnose/page.tsx);
+    // /api/feedback checks the sender itself (anonymous: topic diagnose,
+    // per IP)
+    pathname === "/diagnose" ||
+    pathname === "/api/ping" ||
+    pathname === "/api/feedback" ||
     pathname === "/favicon.ico" ||
     // Installable app: the browser fetches these without cookies
     pathname === "/manifest.webmanifest" ||

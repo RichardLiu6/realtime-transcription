@@ -1,7 +1,9 @@
 // Checks the connection check page (/diagnose) on a running build with every
 // outside service mocked: a healthy network, then a bad one (Lark blocked,
 // the platform slow, the server slow, Soniox silent, translation failing),
-// sending the result to the admin, and the phone layout.
+// sending the result to the admin, the phone layout, signed out (no login:
+// translation skipped, Soniox reachability only) and the login page's
+// "can't reach the server" path.
 //
 //   JWT_SECRET=<the server's> node scripts/test-diagnose.mjs <baseUrl> [screenshotDir]
 import { createRequire } from "module";
@@ -38,7 +40,7 @@ async function setup(browser, { bad = false, phone = false, token = userToken } 
     ...(phone ? devices["iPhone 13"] : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }),
     locale: "zh-CN",
   });
-  await context.addCookies([{ name: "auth_token", value: token, url: base }]);
+  if (token) await context.addCookies([{ name: "auth_token", value: token, url: base }]);
   await context.addInitScript(() => localStorage.setItem("uiLocale", '"zh"'));
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   const page = await context.newPage();
@@ -73,6 +75,11 @@ async function setup(browser, { bad = false, phone = false, token = userToken } 
     ws.onMessage((m) => {
       if (typeof m === "string") {
         soniox.start = JSON.parse(m);
+        // No key (signed out): Soniox refuses and closes, as it really does
+        if (!soniox.start.api_key) {
+          ws.send(JSON.stringify({ tokens: [], error_code: 401, error_type: "unauthenticated", error_message: "Missing API key." }));
+          ws.close();
+        }
         return;
       }
       if (m.length === 0) {
@@ -152,12 +159,69 @@ const browser = await chromium.launch();
   await context.close();
 }
 
-// 4. Not signed in → login
+// 4. Not signed in: the page still works (someone whose code never arrives)
 {
-  const context = await browser.newContext();
+  const { context, page, sent, soniox } = await setup(browser, { token: null });
+  let tokenAsked = false;
+  page.on("request", (r) => r.url().includes("/api/soniox-token") && (tokenAsked = true));
+  await runCheck(page);
+  expect(page.url().endsWith("/diagnose"), "signed out: no redirect to /login");
+  expect(await page.locator("[data-diagnose-signed-out]").isVisible(), "signed out: note shown");
+  expect((await status(page, "translate")) === "skip", "signed out: translation skipped");
+  expect((await status(page, "soniox")) === "ok" && soniox.start?.api_key === "" && !tokenAsked, "signed out: soniox reachability, no key requested");
+  expect((await status(page, "server")) === "ok", "signed out: server ok");
+  expect((await page.locator("[data-diagnose-verdict]").getAttribute("data-diagnose-verdict")) === "good", "signed out: verdict good");
+  expect((await page.getByRole("link", { name: "返回登录" }).getAttribute("href")) === "/login", "signed out: back link goes to /login");
+  if (shots) await page.screenshot({ path: `${shots}/signed-out.png`, fullPage: true });
+  await page.locator("[data-diagnose-send]").click();
+  await page.getByText("已发送，谢谢").waitFor();
+  expect(sent[0]?.context?.signedIn === false && sent[0]?.context?.translate?.s === "skip", "signed out: result sent, marked signed out");
+  await context.close();
+}
+
+// 5. The real routes, signed out: ping public, feedback only for diagnose
+{
+  const ping = await fetch(base + "/api/ping");
+  expect(ping.status === 200, `signed out: /api/ping ${ping.status}`);
+  const general = await fetch(base + "/api/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic: "general", message: "x" }),
+    redirect: "manual",
+  });
+  expect(general.status === 403 || general.status === 503, `signed out: general feedback refused (${general.status})`);
+  const home = await fetch(base + "/", { redirect: "manual" });
+  expect(home.status >= 300 && home.status < 400, `signed out: the app itself still redirects (${home.status})`);
+}
+
+// 6. Login page: no answer from our server → plain message + link to the check
+{
+  const context = await browser.newContext({ locale: "zh-CN" });
+  await context.addInitScript(() => localStorage.setItem("uiLocale", '"zh"'));
   const page = await context.newPage();
-  await page.goto(base + "/diagnose");
-  expect(page.url().endsWith("/login"), "signed out: redirected to /login");
+  await page.route("**/api/auth/send-code", (r) => r.abort("connectionrefused"));
+  await page.goto(base + "/login");
+  expect((await page.locator("[data-login-diagnose]").count()) === 0, "login: no check link before trouble");
+  await page.getByPlaceholder("your@email.com").fill("someone@example.com");
+  await page.getByRole("button", { name: "发送验证码" }).click();
+  await page.locator("[data-login-error]").waitFor();
+  expect((await page.locator("[data-login-error]").innerText()).includes("连不上服务器"), "login: refused connection says the server can't be reached");
+  expect((await page.locator("[data-login-diagnose]").getAttribute("href")) === "/diagnose", "login: check link shown");
+  if (shots) await page.screenshot({ path: `${shots}/login-unreachable.png` });
+  // A server that never answers: given up after 15 s, not a spinner forever
+  await page.unroute("**/api/auth/send-code");
+  await page.route("**/api/auth/send-code", () => {});
+  await page.getByRole("button", { name: "发送验证码" }).click();
+  await page.waitForTimeout(500);
+  expect((await page.locator("[data-login-error]").count()) === 0, "login: error cleared while sending");
+  await page.locator("[data-login-error]").waitFor({ timeout: 20000 });
+  expect((await page.locator("[data-login-error]").innerText()).includes("连不上服务器"), "login: hanging request gives up after 15 s with the same message");
+  // Code sent: the link stays available under the code field
+  await page.unroute("**/api/auth/send-code");
+  await page.route("**/api/auth/send-code", (r) => r.fulfill({ json: { challengeToken: "x" } }));
+  await page.getByRole("button", { name: "发送验证码" }).click();
+  await page.getByPlaceholder(/验证码/).waitFor();
+  expect(await page.locator("[data-login-diagnose]").isVisible(), "login: check link under the code field");
   await context.close();
 }
 

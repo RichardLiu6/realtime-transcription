@@ -4,11 +4,13 @@
 // this device and network (lib/diagnose.ts), with a verdict in plain words,
 // a copy-as-text and a send-to-admin (feedback topic `diagnose`). Opened
 // from the user menu / phone settings, or by sending someone the URL.
-// Logged-in users and meeting-code guests (middleware: any auth_token).
+// Public (middleware): the people who need it most may be the ones who
+// can't sign in (no code arrives). Signed out, translation is skipped and
+// speech recognition is a reachability test (checkSonioxReach).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, CircleAlert, CircleCheck, CircleX, Copy, Loader2, Send, Wifi } from "lucide-react";
+import { ArrowLeft, Check, CircleAlert, CircleMinus, CircleCheck, CircleX, Copy, Loader2, Send, Wifi } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { getLocale, useT, type TranslationKey } from "@/lib/i18n";
 import {
@@ -16,6 +18,7 @@ import {
   checkHost,
   checkServer,
   checkSoniox,
+  checkSonioxReach,
   checkTranslate,
   verdictOf,
   type BrowserInfo,
@@ -56,6 +59,8 @@ function figures(r: CheckResult, t: T): string[] {
 
 // What a failure / slowness means for a meeting
 function explanation(r: CheckResult, t: T): string | null {
+  if (r.status === "skip") return t("dg_translate_signin");
+  if (r.id === "soniox" && r.detail.mode === "reach" && r.status === "ok") return t("dg_soniox_reach");
   if (r.status === "ok" || !r.reason) return null;
   if (r.id === "lark" || r.id === "platform") {
     const host = String(r.detail.host ?? "");
@@ -80,7 +85,7 @@ const VERDICT_KEY: Record<Verdict, TranslationKey> = {
 const NOTE_KEY: Record<Verdict, TranslationKey> = { ...VERDICT_KEY, translate: "dg_translate_fail", slow: "dg_v_slow_note" };
 
 function statusLabel(s: CheckResult["status"], t: T) {
-  return t(s === "ok" ? "dg_ok" : s === "slow" ? "dg_slow" : "dg_fail");
+  return t(s === "ok" ? "dg_ok" : s === "slow" ? "dg_slow" : s === "skip" ? "dg_skip" : "dg_fail");
 }
 
 function appLabel(info: BrowserInfo, t: T) {
@@ -88,13 +93,13 @@ function appLabel(info: BrowserInfo, t: T) {
 }
 
 // The whole result as plain text (copy, and the feedback message)
-function reportText(results: Partial<Record<CheckId, CheckResult>>, info: BrowserInfo, at: string, t: T): string {
+function reportText(results: Partial<Record<CheckId, CheckResult>>, info: BrowserInfo, at: string, signedIn: boolean, t: T): string {
   const { notes } = verdictOf(results);
   const lines = [`${t("dg_title")} · ${at}`, ...(notes.length ? notes : (["ok"] as Verdict[])).map((v, i) => t((i ? NOTE_KEY : VERDICT_KEY)[v])), ""];
   for (const id of CHECKS) {
     const r = results[id];
     if (!r) continue;
-    const mark = r.status === "ok" ? "✓" : r.status === "slow" ? "⚠" : "✗";
+    const mark = r.status === "ok" ? "✓" : r.status === "slow" ? "⚠" : r.status === "skip" ? "–" : "✗";
     const head = `${mark} ${t(`dg_${id}` as TranslationKey)}: ${statusLabel(r.status, t)}${r.ms !== undefined ? ` (${r.ms} ms)` : ""}`;
     lines.push(head);
     const figs = figures(r, t);
@@ -107,6 +112,7 @@ function reportText(results: Partial<Record<CheckId, CheckResult>>, info: Browse
     "",
     `${t("dg_app")}: ${appLabel(info, t)}`,
     `${t("dg_site")}: ${info.site}`,
+    ...(signedIn ? [] : [t("dg_signed_out_short")]),
     `${t("dg_timezone")}: ${info.timezone} · ${info.language}`,
     ...(info.connection ? [`${t("dg_network")}: ${info.connection}`] : []),
     ...(info.online ? [] : [t("dg_offline")]),
@@ -125,10 +131,21 @@ export default function DiagnosePage() {
   const [sendState, setSendState] = useState<"idle" | "sending" | "sent" | "failed" | "limit">("idle");
   const [copied, setCopied] = useState(false);
   const runId = useRef(0);
+  // null until /api/auth/me answers (it may not: then signed out)
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
   useEffect(() => {
     document.title = t("dg_title");
   }, [t]);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => live && setSignedIn(res.ok))
+      .catch(() => live && setSignedIn(false));
+    return () => {
+      live = false;
+    };
+  }, []);
   // After hydration (the server has no navigator)
   useEffect(() => {
     const frame = requestAnimationFrame(() => setInfo(browserInfo(nativePlatform())));
@@ -145,8 +162,9 @@ export default function DiagnosePage() {
     setInfo(browserInfo(nativePlatform()));
     const steps: Record<CheckId, () => Promise<CheckResult>> = {
       server: checkServer,
-      soniox: checkSoniox,
-      translate: () => checkTranslate(getLocale()),
+      soniox: signedIn ? checkSoniox : checkSonioxReach,
+      translate: async () =>
+        signedIn ? checkTranslate(getLocale()) : { id: "translate", status: "skip", reason: "signin", detail: {} },
       lark: () => checkHost("lark"),
       platform: () => checkHost("platform"),
     };
@@ -163,10 +181,10 @@ export default function DiagnosePage() {
     setCurrent(null);
     setRunning(false);
     setFinishedAt(new Date().toLocaleString());
-  }, []);
+  }, [signedIn]);
 
   const done = finishedAt !== null && info !== null;
-  const text = done ? reportText(results, info, finishedAt, t) : "";
+  const text = done ? reportText(results, info, finishedAt, signedIn === true, t) : "";
   const { level, notes } = verdictOf(results);
 
   const send = async () => {
@@ -197,6 +215,7 @@ export default function DiagnosePage() {
             timezone: info?.timezone,
             connection: info?.connection,
             locale: getLocale(),
+            signedIn: signedIn === true,
             userAgent: info?.userAgent,
           },
         }),
@@ -215,9 +234,9 @@ export default function DiagnosePage() {
     <div className="min-h-dvh bg-background">
       <header className="safe-top safe-x sticky top-0 z-10 border-b border-border bg-background">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-2">
-          <Link href="/" className="inline-flex items-center gap-1 text-sm text-gray-700 hover:text-foreground">
+          <Link href={signedIn === false ? "/login" : "/"} className="inline-flex items-center gap-1 text-sm text-gray-700 hover:text-foreground">
             <ArrowLeft className="size-4" aria-hidden />
-            {t("back_to_app")}
+            {t(signedIn === false ? "dg_back_login" : "back_to_app")}
           </Link>
           <LanguageSwitcher />
         </div>
@@ -229,11 +248,16 @@ export default function DiagnosePage() {
           {t("dg_title")}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-gray-700">{t("dg_intro")}</p>
+        {signedIn === false && (
+          <p data-diagnose-signed-out className="mt-2 rounded-md bg-muted px-3 py-2 text-sm leading-relaxed text-gray-700">
+            {t("dg_signed_out")}
+          </p>
+        )}
 
         <button
           type="button"
           onClick={() => void run()}
-          disabled={running}
+          disabled={running || signedIn === null}
           data-diagnose-start
           className="mt-5 inline-flex h-11 items-center gap-2 rounded-md bg-foreground px-5 text-base font-medium text-background hover:bg-foreground/90 disabled:opacity-60"
         >
@@ -283,6 +307,8 @@ export default function DiagnosePage() {
                       <CircleCheck className="size-5 text-emerald-700" />
                     ) : r.status === "slow" ? (
                       <CircleAlert className="size-5 text-amber-700" />
+                    ) : r.status === "skip" ? (
+                      <CircleMinus className="size-5 text-gray-500" />
                     ) : (
                       <CircleX className="size-5 text-red-700" />
                     )
@@ -297,7 +323,7 @@ export default function DiagnosePage() {
                     <p className="text-sm font-medium">{t(`dg_${id}` as TranslationKey)}</p>
                     <p
                       className={`text-sm tabular-nums ${
-                        !r ? "text-gray-600" : r.status === "ok" ? "text-emerald-700" : r.status === "slow" ? "text-amber-800" : "text-red-700"
+                        !r || r.status === "skip" ? "text-gray-600" : r.status === "ok" ? "text-emerald-700" : r.status === "slow" ? "text-amber-800" : "text-red-700"
                       }`}
                     >
                       {r ? `${statusLabel(r.status, t)}${r.ms !== undefined ? ` · ${r.ms} ms` : ""}` : active ? t("dg_testing") : t("dg_pending")}
@@ -307,7 +333,11 @@ export default function DiagnosePage() {
                   {r && figures(r, t).length > 0 && (
                     <p className="mt-1 text-xs tabular-nums text-gray-700">{figures(r, t).join(" · ")}</p>
                   )}
-                  {why && <p className={`mt-1 text-sm ${r?.status === "fail" ? "text-red-800" : "text-amber-900"}`}>{why}</p>}
+                  {why && (
+                    <p className={`mt-1 text-sm ${r?.status === "fail" ? "text-red-800" : r?.status === "slow" ? "text-amber-900" : "text-gray-700"}`}>
+                      {why}
+                    </p>
+                  )}
                   {r?.error && <p className="mt-0.5 break-all font-mono text-[11px] text-gray-600">{r.error}</p>}
                 </div>
               </li>

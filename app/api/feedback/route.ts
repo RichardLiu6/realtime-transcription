@@ -10,8 +10,10 @@ const DAILY_LIMIT = 20;
 const GUEST_DAILY_LIMIT = 5;
 
 // Feedback from a logged-in user (guests can't: no email to follow up),
-// except a connection check result (/diagnose), which guests — often the
-// people with network trouble — may send too, stored as `guest`
+// except a connection check result (/diagnose), which anyone may send —
+// often the people with network trouble, who may not be able to sign in
+// at all: stored as `guest` (meeting code) or `anonymous`, 5 per IP a day.
+// Public in middleware; this route is the check.
 export async function POST(req: NextRequest) {
   if (!meetingsAvailable()) return NextResponse.json({ error: "Not configured", code: "unavailable" }, { status: 503 });
 
@@ -33,11 +35,11 @@ export async function POST(req: NextRequest) {
     email = user.email;
     limited = !(await withinDailyLimit("feedback", email, DAILY_LIMIT));
   } else {
-    const signedIn = await verifyToken(req.cookies.get("auth_token")?.value ?? "");
-    if (!signedIn || body.topic !== "diagnose") {
+    if (body.topic !== "diagnose") {
       return NextResponse.json({ error: "Logged-in users only", code: "guest" }, { status: 403 });
     }
-    email = "guest";
+    const token = req.cookies.get("auth_token")?.value;
+    email = token && (await verifyToken(token)) ? "guest" : "anonymous";
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     limited = !(await withinDailyLimit("feedback-guest", ip, GUEST_DAILY_LIMIT));
   }

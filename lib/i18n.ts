@@ -570,6 +570,14 @@ const en = {
   "dg_copy": "Copy as text",
   "dg_copied": "Copied",
   "dg_share_link": "To ask someone to run this check, send them this page's address.",
+  "dg_skip": "Skipped",
+  "dg_translate_signin": "Sign in to test translation.",
+  "dg_soniox_reach": "Signed out, so only reachability was tested: Soniox answered (without a key it refuses the session, as expected).",
+  "dg_signed_out": "You're not signed in: translation is skipped and speech recognition is only tested for reachability. Everything else is tested in full.",
+  "dg_signed_out_short": "Signed out (translation skipped, speech recognition reachability only)",
+  "dg_back_login": "Back to sign-in",
+  "login_check_network": "Didn't get a code? Check your network",
+  "login_unreachable": "Can't reach our server. It may be this network — try mobile data, or run a connection check.",
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1117,6 +1125,14 @@ const zh: Record<TranslationKey, string> = {
   "dg_copy": "复制为文字",
   "dg_copied": "已复制",
   "dg_share_link": "需要别人检测时，把这个页面的网址发给对方即可。",
+  "dg_skip": "已跳过",
+  "dg_translate_signin": "登录后才能测翻译。",
+  "dg_soniox_reach": "未登录，只测了能不能连上：Soniox 有回应（没有密钥它会拒绝开始识别，属正常）。",
+  "dg_signed_out": "你还没登录：翻译这项会跳过，语音识别只测能不能连上，其他各项照常完整检测。",
+  "dg_signed_out_short": "未登录（翻译已跳过，语音识别只测连通）",
+  "dg_back_login": "返回登录",
+  "login_check_network": "收不到验证码？检测网络",
+  "login_unreachable": "连不上服务器，可能是当前网络的问题。可以换手机流量试试，或检测一下网络。",
 };
 
 const es: Record<TranslationKey, string> = {
@@ -1662,6 +1678,14 @@ const es: Record<TranslationKey, string> = {
   "dg_copy": "Copiar como texto",
   "dg_copied": "Copiado",
   "dg_share_link": "Para que otra persona haga la prueba, envíele la dirección de esta página.",
+  "dg_skip": "Omitido",
+  "dg_translate_signin": "Inicie sesión para probar la traducción.",
+  "dg_soniox_reach": "Sin sesión iniciada, solo se probó la conexión: Soniox respondió (sin clave rechaza la sesión, como es de esperar).",
+  "dg_signed_out": "No ha iniciado sesión: la traducción se omite y el reconocimiento de voz solo se prueba en conexión. Todo lo demás se prueba por completo.",
+  "dg_signed_out_short": "Sin sesión (traducción omitida, reconocimiento de voz solo conexión)",
+  "dg_back_login": "Volver al inicio de sesión",
+  "login_check_network": "¿No le llega el código? Compruebe la red",
+  "login_unreachable": "No se puede conectar con nuestro servidor. Puede ser esta red: pruebe con datos móviles o compruebe la conexión.",
 };
 
 const vi: Record<TranslationKey, string> = {
@@ -2207,6 +2231,14 @@ const vi: Record<TranslationKey, string> = {
   "dg_copy": "Sao chép dạng văn bản",
   "dg_copied": "Đã sao chép",
   "dg_share_link": "Để nhờ người khác kiểm tra, hãy gửi họ địa chỉ trang này.",
+  "dg_skip": "Đã bỏ qua",
+  "dg_translate_signin": "Đăng nhập để kiểm tra dịch.",
+  "dg_soniox_reach": "Chưa đăng nhập nên chỉ kiểm tra kết nối: Soniox đã phản hồi (không có khóa thì từ chối phiên, là bình thường).",
+  "dg_signed_out": "Bạn chưa đăng nhập: bỏ qua phần dịch, nhận dạng giọng nói chỉ kiểm tra kết nối. Các mục khác kiểm tra đầy đủ.",
+  "dg_signed_out_short": "Chưa đăng nhập (bỏ qua dịch, nhận dạng giọng nói chỉ kiểm tra kết nối)",
+  "dg_back_login": "Quay lại đăng nhập",
+  "login_check_network": "Không nhận được mã? Kiểm tra mạng",
+  "login_unreachable": "Không kết nối được máy chủ. Có thể do mạng này — hãy thử dữ liệu di động hoặc kiểm tra mạng.",
 };
 
 const translations: Record<Locale, Record<TranslationKey, string>> = { en, zh, es, vi };

@@ -5,7 +5,8 @@
 // /api/translate round trip is measured). Client only.
 
 export type CheckId = "server" | "soniox" | "translate" | "lark" | "platform";
-export type CheckStatus = "ok" | "slow" | "fail";
+// skip: not run (signed out: translation needs a login)
+export type CheckStatus = "ok" | "slow" | "fail" | "skip";
 
 export interface CheckResult {
   id: CheckId;
@@ -204,6 +205,51 @@ export async function checkSoniox(): Promise<CheckResult> {
       if (detail.connect === undefined) return fail("connect", code);
       if (messages > 0 && audioEnded) return verdict();
       fail(messages > 0 ? "dropped" : "noresponse", code);
+    };
+  });
+}
+
+// 2b. Signed out (no key to be had): can this network reach Soniox at
+// all? Open the WebSocket and send a start message without a key; Soniox
+// answers 401 "Missing API key" and closes. That answer is the proof —
+// DNS, TLS, the WebSocket upgrade and a reply all got through. Nothing is
+// transcribed or billed.
+export async function checkSonioxReach(): Promise<CheckResult> {
+  const detail: Record<string, string | number> = { mode: "reach" };
+  return new Promise<CheckResult>((resolve) => {
+    let done = false;
+    let ws: WebSocket;
+    let startSentAt = 0;
+    const t0 = performance.now();
+    const finish = (result: Omit<CheckResult, "id" | "detail">) => {
+      if (done) return;
+      done = true;
+      clearTimeout(deadline);
+      try {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close();
+      } catch {}
+      resolve({ id: "soniox", ...result, detail });
+    };
+    const deadline = setTimeout(() => finish({ status: "fail", reason: startSentAt ? "noresponse" : "connect", error: "timeout" }), 10000);
+    try {
+      ws = new WebSocket(SONIOX_WS_URL);
+    } catch (e) {
+      clearTimeout(deadline);
+      return resolve({ id: "soniox", status: "fail", reason: "connect", error: String(e), detail });
+    }
+    ws.onopen = () => {
+      detail.connect = Math.round(performance.now() - t0);
+      ws.send(JSON.stringify({ api_key: "", model: "stt-rt-v6", audio_format: "pcm_s16le", sample_rate: 16000, num_channels: 1 }));
+      startSentAt = performance.now();
+    };
+    ws.onmessage = () => {
+      detail.firstResponse = Math.round(performance.now() - startSentAt);
+      const slow = (detail.connect as number) > SLOW.sonioxConnect || detail.firstResponse > SLOW.sonioxFirst;
+      finish({ status: slow ? "slow" : "ok", ms: detail.firstResponse, reason: slow ? "slow" : "reach" });
+    };
+    ws.onclose = (ev) => {
+      const code = `close ${ev.code}${ev.reason ? ` ${ev.reason}` : ""}`;
+      finish({ status: "fail", reason: detail.connect === undefined ? "connect" : "noresponse", error: code });
     };
   });
 }
