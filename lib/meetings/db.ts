@@ -149,6 +149,12 @@ CREATE TABLE IF NOT EXISTS api_tokens (
   last_used_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS api_tokens_email ON api_tokens (email, created_at);
+CREATE TABLE IF NOT EXISTS lark_logins (
+  email text PRIMARY KEY,
+  union_id text NOT NULL,
+  name text NOT NULL DEFAULT '',
+  last_login_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS sync_state (
   key text PRIMARY KEY,
   synced_to timestamptz NOT NULL
