@@ -36,3 +36,8 @@
 - 邮件不是卡点：2026-12-03 用线上同款验证码邮件发到 QQ 邮箱，Resend 已送达、进收件箱（国内邮箱可收）
 - 发版后跑 `node scripts/probe-china.mjs`（必需项过半节点不通则退出码 1）
 - 备选（Soniox 国内不通时才需要）：讯飞 / 字节火山语音识别作为第三个引擎（类似 R2T2 接入）；个别运营商不稳可考虑国内加速
+
+## #9 [2026-12-03] 用 Lark 登录（员工经 ABL 平台 SSO）— 本站代码已好，待平台端 + 密钥
+- 本站：分支 `lark-login`（`lib/larkSso.ts`、`/api/auth/sso/*`），没设 `TRANSLATE_SSO_SECRET` 时按钮隐藏，可先合并；本地 `scripts/test-lark-sso.mjs` 17 项全过（正常登录、重放、别人的 state、伪造/过期票据、无邮箱）
+- 平台端：abl-ai-core 分支 `richard-cc/translate-sso`（c5c42fd）未合并，线上 `/api/sso/translate` 现在 404
+- 上线还差：两边 Vercel 设同一个 `TRANSLATE_SSO_SECRET`（≥32 位）· Lark 应用开邮箱权限 · 平台里给人/部门分 `translate.use` · App 要新 TestFlight / 桌面版才能在 App 内走完跳转
