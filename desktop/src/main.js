@@ -34,6 +34,18 @@ const sameSite = (url) => {
   }
 };
 
+// 用 Lark 登录 goes through the ABL platform and Lark's sign-in pages: the
+// main window may navigate there (and back), so the login lands in the app
+const SIGN_IN_HOSTS = [/^ai\.americanbestlife\.com$/, /(^|\.)larksuite\.com$/];
+const signInPage = (url) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && SIGN_IN_HOSTS.some((re) => re.test(u.hostname));
+  } catch {
+    return false;
+  }
+};
+
 function openExternal(url) {
   if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
 }
@@ -211,7 +223,7 @@ function guardNavigation(contents) {
   });
 
   contents.on("will-navigate", (event, url) => {
-    if (sameSite(url)) return;
+    if (sameSite(url) || signInPage(url)) return;
     event.preventDefault();
     openExternal(url);
   });

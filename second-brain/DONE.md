@@ -1,5 +1,7 @@
 # DONE
 
+## [2026-12-03] 员工改用平台的 Lark 登录（平台权限「实时翻译」translate.use 决定谁能用，在 ai.americanbestlife.com 员工与权限里开关）；外部人员仍用邮箱验证码；平台仓库分支 richard-cc/translate-sso。上线要：两边配 TRANSLATE_SSO_SECRET、Lark 应用开读邮箱权限、手机 / 桌面 App 发新版
+
 ## [2026-11-28] 桌面版（Electron，`desktop/`）：外壳加载线上网站；收音来源「系统声音 + 麦克风」直接录 Zoom / 飞书 / Teams 桌面软件的声音（不用选标签页，macOS 需开「屏幕与系统录音」）；悬浮字幕窗口透明置顶、可拖动缩放、记住位置、浮在全屏软件上；dmg（universal）+ Windows 安装包由 GitHub Actions 构建，签名 / 公证 / 自动更新配置好、证书待提供（desktop/README.md）。只在 Linux 上自动化测过，Mac / Windows 实机待测
 
 ## [2026-11-28] 悬浮字幕（桌面）：像 Zoom 翻译字幕一样的置顶小条，浮在 Zoom / 飞书 / Meet 等所有软件上方；Chrome / Edge 用 Document PiP，Electron 桌面版用名为 abl-captions 的窗口；最近 1–3 句，译文大、原文小，可选语言 / 行数 / 字号 / 只看译文；状态栏和悬浮工具栏有按钮

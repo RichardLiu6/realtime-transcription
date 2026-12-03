@@ -93,7 +93,9 @@ Audio goes directly from browser to the STT engine — the server never touches 
 
 ### Two-Tier Authentication
 
-**User login** (`/login`): Email OTP → `auth_token` cookie (15-day JWT)
+**Staff login** (`/login` → 用 Lark 登录, `lib/larkSso.ts`, owner's call 2026-12-03): through the ABL platform (abl-ai-core, ai.americanbestlife.com; its `docs/translate-sso.md`), which decides who may use this site with its permission `translate.use` (per person / department / role, in its 员工与权限). `/api/auth/sso/start` (random `state` in a 10-min httpOnly cookie on `/api/auth/sso`) → platform `/api/sso/translate?return=<origin>/api/auth/sso/callback&state=` (signs in with Lark if needed, checks the permission and the Lark email, return URL on its allowlist) → `/api/auth/sso/callback?ticket=` verifies the 60-s HS256 ticket (shared `TRANSLATE_SSO_SECRET`, iss `abl-ai-core`, aud `abl-translate`, state = cookie, jti once via Redis `SET NX`) → `auth_token` `{email, name, via: "lark"}` for **7 days** (revoking in the platform reaches here within a week). Identity is the Lark email (enterprise email first), lower-cased, so meetings, API tokens and usage stay keyed by email; a name set in this site's admin page wins. Logins are remembered in Postgres `lark_logins` (email, union_id, name, last_login_at): a personal API token of someone not on the Edge Config list works while they signed in through Lark within 7 days (`lib/apiAuth.ts`). The button shows only when `TRANSLATE_SSO_SECRET` is set (`GET /api/auth/sso/config`); failures come back as `/login?sso=unavailable|expired|invalid`. The iOS / Android app (`server.allowNavigation`: ai.americanbestlife.com, *.larksuite.com) and the desktop app (`signInPage` in `desktop/src/main.js`) keep these pages inside the app, so the cookie lands there — needs a new build of each. Tested end to end with a mock platform signing through the platform's own `issueTranslateTicket`: sign-in, replayed ticket in another browser, forged ticket, no state cookie, no permission.
+
+**External login** (`/login`, people not on ABL's Lark): Email OTP → `auth_token` cookie (15-day JWT)
 - Whitelist stored in Vercel Edge Config (`auth_users` key)
 - OTP: 6-digit, 5-min validity, SHA-256 hashed
 
@@ -253,6 +255,9 @@ Central logic for the entire app:
 | `/api/auth/send-code` | POST | Email OTP |
 | `/api/auth/verify-code` | POST | Verify OTP, issue JWT |
 | `/api/auth/me` | GET | Current user info (email, name, role) |
+| `/api/auth/sso/config` | GET | Is 用 Lark 登录 set up? |
+| `/api/auth/sso/start` | GET | To the platform's Lark sign-in (state cookie) |
+| `/api/auth/sso/callback` | GET | Verify the platform's ticket, sign in by email (7 days) |
 | `/api/auth/logout` | POST | Clear cookies |
 | `/api/admin/auth` | POST | Admin password login |
 | `/api/admin/users` | GET/POST/PATCH/DELETE | User CRUD; PATCH sets `model` and/or `aiTerms` (only the fields sent) |
@@ -311,6 +316,8 @@ BLOB_STORE_ID=...            # Vercel Blob (private store) — meeting audio; ne
 BLOB_READ_WRITE_TOKEN=...    #   or this, on older stores
 CRON_SECRET=...              # Vercel Cron auth for /api/cron/* (meeting cleanup, Soniox usage copy)
 JWT_SECRET=...               # JWT signing secret
+TRANSLATE_SSO_SECRET=...     # ≥ 32 chars, the same in the ABL platform (abl-ai-core): 用 Lark 登录 for staff
+ABL_PLATFORM_URL=https://ai.americanbestlife.com  # the platform issuing the Lark sign-in tickets (default)
 ADMIN_PASSWORD=...           # Admin login password
 RESEND_API_KEY=...           # Email OTP delivery
 RESEND_FROM_EMAIL=...        # Sender email

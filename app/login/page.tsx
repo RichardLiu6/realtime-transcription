@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Loader2, Mail, KeyRound, Shield, Users } from "lucide-react";
+import { Loader2, Mail, KeyRound, Shield, Users, LogIn } from "lucide-react";
 import { useT, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 
@@ -29,6 +29,20 @@ export default function LoginPage() {
   const [challengeToken, setChallengeToken] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // 用 Lark 登录 (staff, through the platform; lib/larkSso.ts) when set up
+  const [larkAvailable, setLarkAvailable] = useState(false);
+  // Why a Lark sign-in came back here (?sso=…): translated at render time, as
+  // the interface language is only known after hydration
+  const [ssoError, setSsoError] = useState<"unavailable" | "expired" | "invalid" | null>(null);
+  useEffect(() => {
+    fetch("/api/auth/sso/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setLarkAvailable(!!d?.available))
+      .catch(() => {});
+    // Back from a failed Lark sign-in: ?sso=<reason>
+    const sso = new URLSearchParams(window.location.search).get("sso");
+    if (sso === "unavailable" || sso === "expired" || sso === "invalid") setSsoError(sso);
+  }, []);
 
   const handleJoinMeeting = async () => {
     setError("");
@@ -54,6 +68,7 @@ export default function LoginPage() {
 
   const handleSendCode = async () => {
     setError("");
+    setSsoError(null);
     setLoading(true);
     try {
       const res = await fetch("/api/auth/send-code", {
@@ -123,6 +138,19 @@ export default function LoginPage() {
         <div className="space-y-4" onKeyDown={handleKeyDown}>
           {stage === "email" && (
             <>
+              {larkAvailable && (
+                <>
+                  <Button
+                    onClick={() => (window.location.href = "/api/auth/sso/start")}
+                    className="w-full"
+                    data-lark-login
+                  >
+                    <LogIn className="size-4 mr-2" />
+                    {t("login_lark")}
+                  </Button>
+                  <p className="pt-2 text-center text-xs text-muted-foreground">{t("login_external")}</p>
+                </>
+              )}
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
@@ -131,13 +159,14 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="pl-10"
-                  autoFocus
+                  autoFocus={!larkAvailable}
                   disabled={loading}
                 />
               </div>
               <Button
                 onClick={handleSendCode}
                 disabled={!email.trim() || loading}
+                variant={larkAvailable ? "secondary" : "default"}
                 className="w-full"
               >
                 {loading ? (
@@ -243,8 +272,8 @@ export default function LoginPage() {
           )}
         </div>
 
-        {error && (
-          <p className="text-center text-sm text-destructive">{error}</p>
+        {(error || ssoError) && (
+          <p className="text-center text-sm text-destructive">{error || t(`sso_${ssoError!}`)}</p>
         )}
 
         <div className="pt-2 border-t border-border">
