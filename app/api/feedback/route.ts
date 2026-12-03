@@ -8,6 +8,9 @@ import { MAX_MESSAGE, addFeedback, cleanContext, isFeedbackTopic } from "@/lib/f
 const DAILY_LIMIT = 20;
 // Guests (meeting codes) share one email; their limit is per IP
 const GUEST_DAILY_LIMIT = 5;
+// Anonymous check results (signed out, public route): all of them together,
+// so changing IPs can't fill the table
+const ANONYMOUS_DAILY_LIMIT = 200;
 
 // Feedback from a logged-in user (guests can't: no email to follow up),
 // except a connection check result (/diagnose), which anyone may send —
@@ -40,8 +43,11 @@ export async function POST(req: NextRequest) {
     }
     const token = req.cookies.get("auth_token")?.value;
     email = token && (await verifyToken(token)) ? "guest" : "anonymous";
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+    // Vercel sets x-real-ip (and overwrites x-forwarded-for) with the
+    // client's address; a client-sent value never reaches us there
+    const ip = req.headers.get("x-real-ip")?.trim() || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     limited = !(await withinDailyLimit("feedback-guest", ip, GUEST_DAILY_LIMIT));
+    if (!limited && email === "anonymous") limited = !(await withinDailyLimit("feedback-anonymous", "all", ANONYMOUS_DAILY_LIMIT));
   }
   if (limited) return NextResponse.json({ error: "Daily limit reached", code: "limit" }, { status: 429 });
 
