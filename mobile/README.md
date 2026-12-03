@@ -31,14 +31,23 @@ under Actions):
 
 - **Mobile · Android** → artifact `abl-translate-android` (`app-debug.apk`).
 - **Mobile · iOS** → compiles for the simulator, unsigned (checks the code).
+- **iOS · TestFlight** (`.github/workflows/ios-testflight.yml`) → archives,
+  signs and uploads a TestFlight build, no Mac needed. Run it by hand
+  (Actions → iOS · TestFlight → Run workflow) or push a tag `ios-v…`.
+  Needs three repository secrets (Settings → Secrets and variables →
+  Actions) from an App Store Connect API key with the **Admin** role
+  (App Store Connect → Users and Access → Integrations → App Store Connect
+  API → Team Keys → +): `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (the
+  whole content of the downloaded `AuthKey_<KeyID>.p8`, shown only once).
 
 ## Install
 
 **Android**: download the APK from the latest *Mobile · Android* run, send it to
 the phone, open it, allow "install unknown apps" when asked.
 
-**iPhone (TestFlight, internal testing — up to 100 people, no App Review)**, on a Mac
-with Xcode and the Apple developer account:
+**iPhone (TestFlight, internal testing — up to 100 people, no App Review)**: the
+*iOS · TestFlight* workflow above, or on a Mac with Xcode and the Apple developer
+account:
 
 1. `cd mobile && npm ci && scripts/ios-testflight.sh` — syncs, archives with
    automatic signing (team `WRR3ADG534`, build number = time) and uploads

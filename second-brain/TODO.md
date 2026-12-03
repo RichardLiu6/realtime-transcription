@@ -1,5 +1,9 @@
 # TODO
 
+## #7 [2026-12-03] iOS 自动发 TestFlight（GitHub Actions，不用 Mac）— 待加密钥
+- workflow `.github/workflows/ios-testflight.yml` 已写好；需 App Store Connect API 密钥（Admin 角色）→ 仓库 Secrets `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_P8`
+- 第一次运行前没验证过（云签名 / altool 上传）；失败看日志再修。安全区 + 启动图修复（PR #49）等这一个包
+
 ## #1 [2026-10-07] 手机端全新体验（重新设计）— 进行中
 - [x] 网页部分：侧边栏 + 一键录音 + 三个模式 + 术语改版 + AI 生成术语（PR #19，2026-10-07 上线）
 - [ ] 真机/有内容时的录音页、停止后、导出分享面板验证
