@@ -643,6 +643,8 @@ function Preferences({
             onChange={(v) => setLocale(v as Locale)}
           />
           {user?.role !== "guest" && <Row label={t("fb_title")} onClick={() => setFeedbackOpen(true)} />}
+          {/* Leaves the page: not while recording (the check would also compete for the network) */}
+          {!locked && <Row label={t("dg_menu")} onClick={() => router.push("/diagnose")} />}
 
           <SectionTitle>{t("ph_section_account")}</SectionTitle>
           {user && <Row label={user.name} description={user.email.toLowerCase() !== user.name.toLowerCase() ? user.email : undefined} />}

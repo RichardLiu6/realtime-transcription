@@ -4,7 +4,8 @@
 import { randomBytes } from "crypto";
 import { query } from "@/lib/meetings/db";
 
-export const FEEDBACK_TOPICS = ["general", "pip"] as const;
+// diagnose: a connection check result (/diagnose), guests may send it too
+export const FEEDBACK_TOPICS = ["general", "pip", "diagnose"] as const;
 export type FeedbackTopic = (typeof FEEDBACK_TOPICS)[number];
 
 export const MAX_MESSAGE = 2000;

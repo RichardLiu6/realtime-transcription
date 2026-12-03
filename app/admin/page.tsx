@@ -77,7 +77,7 @@ interface FeedbackRow {
   context: Record<string, unknown> | null;
 }
 
-const FEEDBACK_TOPIC_LABEL: Record<string, string> = { general: "通用", pip: "悬浮字幕" };
+const FEEDBACK_TOPIC_LABEL: Record<string, string> = { general: "通用", pip: "悬浮字幕", diagnose: "网络检测" };
 
 // A context value as a short chip text (objects as JSON)
 function contextValue(v: unknown): string {
