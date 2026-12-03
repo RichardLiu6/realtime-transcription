@@ -10,7 +10,10 @@
 // anything for a user in China.
 //
 //   node scripts/probe-china.mjs [--country CN] [--limit 5] [--only site,soniox]
-//                                [--json] [--out results.json]
+//                                [--isp "China Mobile"] [--json] [--out results.json]
+//   --isp: only probes on that network (Globalping "magic" match: "China
+//   Mobile", "Chinanet", "China Unicom", "Tencent", "Alibaba"…) — home and
+//   phone users are mostly on Mobile / Telecom / Unicom, not data centres
 //   GLOBALPING_TOKEN=…  optional, raises the hourly limit (anonymous ≈ 250 tests/h)
 //
 // Exit code 1 when a required target fails on more than half of the probes
@@ -63,6 +66,9 @@ if (flag("help") || flag("h")) {
 }
 const country = opt("country", "CN");
 const limit = Math.max(1, Math.min(20, Number(opt("limit", "5")) || 5));
+const isp = opt("isp", "");
+// Globalping matches "magic" against city, country, network name, ASN…
+const location = isp ? { magic: `${isp}+${country}`, limit } : { country, limit };
 const only = opt("only", "")
   .split(",")
   .map((s) => s.trim())
@@ -81,7 +87,7 @@ async function measure(target) {
   const body = {
     type: "http",
     target: u.hostname,
-    locations: [{ country, limit }],
+    locations: [location],
     measurementOptions: {
       protocol: u.protocol === "http:" ? "HTTP" : "HTTPS",
       request: { method: "HEAD", path: u.pathname, ...(u.search ? { query: u.search.slice(1) } : {}) },
@@ -133,7 +139,7 @@ if (!chosen.length) {
 }
 
 const startedAt = new Date().toISOString();
-if (!asJson) console.log(`Probing from ${country} (${limit} probes per target) · ${startedAt}\n`);
+if (!asJson) console.log(`Probing from ${country}${isp ? ` · ${isp}` : ""} (${limit} probes per target) · ${startedAt}\n`);
 
 // All targets at once: each measurement waits on its slowest probe anyway
 const summaries = await Promise.all(
@@ -162,7 +168,7 @@ for (const s of summaries) {
   console.log("");
 }
 
-const report = { startedAt, country, limit, site: SITE, failed, targets: summaries };
+const report = { startedAt, country, isp: isp || null, limit, site: SITE, failed, targets: summaries };
 if (outFile) writeFileSync(outFile, JSON.stringify(report, null, 2));
 if (asJson) console.log(JSON.stringify(report, null, 2));
 else console.log(failed ? "FAILED: a required target is unreachable from most probes" : "OK: every required target reachable from most probes");
