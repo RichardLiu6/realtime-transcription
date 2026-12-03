@@ -1,0 +1,119 @@
+# Archives the iPhone app (mobile/) and uploads it to TestFlight (App Store
+# Connect app "ABL Translate", team WRR3ADG534) — the same as
+# mobile/scripts/ios-testflight.sh on a Mac, without one.
+#
+# Run it: Actions → "iOS · TestFlight" → Run workflow, or push a tag
+# `ios-v<anything>` (e.g. ios-v2026.12.03). Build number = run time (UTC).
+#
+# Signing: Xcode's automatic signing with an App Store Connect API key
+# (cloud-managed distribution certificate). Repository secrets:
+#   ASC_KEY_ID      the key's Key ID
+#   ASC_ISSUER_ID   the Issuer ID (App Store Connect → Users and Access → Integrations)
+#   ASC_KEY_P8      the whole content of AuthKey_<KeyID>.p8
+# The key needs the Admin role: cloud signing is refused to App Manager /
+# Developer keys ("Cloud signing permission error").
+name: iOS · TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["ios-v*"]
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      TEAM_ID: WRR3ADG534
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - name: Check secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=""
+          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+          [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing (Settings → Secrets and variables → Actions). See the comment at the top of this workflow."
+            exit 1
+          fi
+          # altool looks for the key in ~/private_keys; xcodebuild takes a path
+          mkdir -p ~/private_keys
+          printf '%s\n' "$ASC_KEY_P8" > ~/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          chmod 600 ~/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          echo "ASC_KEY_PATH=$HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install and sync
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync ios
+          xcodebuild -version
+
+      - name: Archive
+        working-directory: mobile
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            archive | tail -60
+
+      - name: Export the .ipa
+        working-directory: mobile
+        run: |
+          set -o pipefail
+          # Same options as the Mac script, but written to a file here and
+          # uploaded by altool below (the "upload" destination doesn't always
+          # accept an API key)
+          cp ios/ExportOptions.plist build/ExportOptions.plist
+          plutil -replace destination -string export build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/App.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -40
+          ls -la build/export
+
+      - name: Upload to TestFlight
+        working-directory: mobile
+        run: |
+          ipa=$(ls build/export/*.ipa | head -1)
+          xcrun altool --upload-app -f "$ipa" -t ios \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" --output-format normal
+          echo "### TestFlight build $BUILD_NUMBER uploaded" >> "$GITHUB_STEP_SUMMARY"
+          echo "Processing takes about 10 minutes; internal group ABL Internal gets it automatically." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the archive's logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-testflight-logs
+          path: |
+            mobile/build/export/*.log
+            ~/Library/Logs/DistributionTool/*
+          if-no-files-found: ignore
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf ~/private_keys
