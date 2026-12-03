@@ -281,18 +281,34 @@ export async function checkTranslate(uiLocale: string): Promise<CheckResult> {
 }
 
 // 4. Lark / our platform: an opaque (no-cors) fetch — it resolves when DNS,
-// TLS and an HTTP answer got through, whatever the answer was
+// TLS and an HTTP answer got through, whatever the answer was. Twice, the
+// faster one counts: the company platform (Vercel) cold-starts after a quiet
+// spell and its first answer then takes 3 s+ (normally 0.6–0.9 s from the
+// US) — that's the platform waking up, not this network. A slow network is
+// slow both times. A first try that timed out isn't repeated.
 export async function checkHost(id: "lark" | "platform"): Promise<CheckResult> {
   const url = HOSTS[id];
-  const detail = { host: new URL(url).host };
-  try {
-    const { ms } = await timedFetch(url, { mode: "no-cors", credentials: "omit" }, 8000);
-    const slow = ms > SLOW.host;
-    return { id, status: slow ? "slow" : "ok", ms, reason: slow ? "slow" : undefined, detail };
-  } catch (e) {
-    const timeout = e instanceof TimeoutError;
-    return { id, status: "fail", reason: timeout ? "timeout" : "unreachable", error: timeout ? "timeout" : e instanceof Error ? e.message : String(e), detail };
+  const detail: Record<string, string | number> = { host: new URL(url).host };
+  const times: number[] = [];
+  let lastError: unknown;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const { ms } = await timedFetch(`${url}?_=${Date.now()}`, { mode: "no-cors", credentials: "omit" }, 8000);
+      times.push(ms);
+    } catch (e) {
+      lastError = e;
+      if (e instanceof TimeoutError) break;
+    }
   }
+  if (times.length === 0) {
+    const timeout = lastError instanceof TimeoutError;
+    const error = timeout ? "timeout" : lastError instanceof Error ? lastError.message : String(lastError);
+    return { id, status: "fail", reason: timeout ? "timeout" : "unreachable", error, detail };
+  }
+  detail.tries = times.join(" / ");
+  const ms = Math.min(...times);
+  const slow = ms > SLOW.host;
+  return { id, status: slow ? "slow" : "ok", ms, reason: slow ? "slow" : undefined, detail };
 }
 
 // 5. This browser
