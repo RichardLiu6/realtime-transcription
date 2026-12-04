@@ -50,12 +50,13 @@ export async function POST(request: NextRequest) {
     // many networks; blocking its owner takes 30 emails to them, and staff
     // still sign in with Lark)
     const ip = request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    const sends = await Promise.all([
-      withinDailyLimit("otp-send", `${normalizedEmail}|${ip}`, 10),
-      withinDailyLimit("otp-send-ip", ip, 30),
-      withinDailyLimit("otp-send-email", normalizedEmail, 30),
-    ]);
-    if (!sends.every(Boolean)) {
+    // In turn, so a request one sender is refused doesn't use up the
+    // address's own allowance (Vercel sets x-real-ip: not the client's word)
+    const allowed =
+      (await withinDailyLimit("otp-send", `${normalizedEmail}|${ip}`, 10)) &&
+      (await withinDailyLimit("otp-send-ip", ip, 30)) &&
+      (await withinDailyLimit("otp-send-email", normalizedEmail, 30));
+    if (!allowed) {
       return NextResponse.json({ error: "验证码请求次数过多，请明天再试", code: "too_many" }, { status: 429 });
     }
 
