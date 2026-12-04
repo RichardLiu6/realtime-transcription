@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyChallenge, verifyToken, hashOTP } from "@/lib/auth";
+import { withinDailyLimit } from "@/lib/rateLimit";
 import { AccountError, emailSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
+
+const MAX_TRIES_PER_CODE = 5;
+const MAX_TRIES_PER_EMAIL = 30;
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +26,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Tries are limited, or a 6-digit code could be guessed online: 5 per
+    // code (a new code takes a new email) and 30 per address a day
+    const email = payload.email as string;
+    const tries = await Promise.all([
+      withinDailyLimit("otp-try", typeof payload.jti === "string" ? payload.jti : challengeToken.slice(-32), MAX_TRIES_PER_CODE),
+      withinDailyLimit("otp-try-email", email, MAX_TRIES_PER_EMAIL),
+    ]);
+    if (!tries.every(Boolean)) {
+      return NextResponse.json({ error: "尝试次数过多，请重新发送验证码", code: "code_expired" }, { status: 429 });
+    }
+
     // Verify OTP
     const submittedHash = await hashOTP(code.trim());
     if (submittedHash !== payload.otpHash) {
@@ -30,8 +45,6 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
-
-    const email = payload.email as string;
 
     // Adding the email to the signed-in account (the code proved it's theirs):
     // an account that signed in with it before is merged in
