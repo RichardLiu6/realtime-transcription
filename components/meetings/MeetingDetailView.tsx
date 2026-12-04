@@ -644,7 +644,7 @@ export default function MeetingDetailView({ id, inApp = false, onBack, onDeleted
               formatDateTime(meeting.createdAt, locale),
               formatClock(meeting.durationMs),
               t("meeting_sentences", { n: meeting.entryCount }),
-              !meeting.isOwner ? t("meeting_owner", { email: meeting.ownerEmail }) : null,
+              !meeting.isOwner ? t("meeting_owner", { email: meeting.ownerName || meeting.ownerEmail }) : null,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -782,7 +782,7 @@ export default function MeetingDetailView({ id, inApp = false, onBack, onDeleted
           <span>{formatDateTime(meeting.createdAt, locale)}</span>
           <span className="tabular-nums">{formatClock(meeting.durationMs)}</span>
           <span>{t("meeting_sentences", { n: meeting.entryCount })}</span>
-          {!meeting.isOwner && <span>{t("meeting_owner", { email: meeting.ownerEmail })}</span>}
+          {!meeting.isOwner && <span>{t("meeting_owner", { email: meeting.ownerName || meeting.ownerEmail })}</span>}
           <span>{t("meeting_expires", { date: formatDate(meeting.expiresAt, locale) })}</span>
         </div>
         <div className="px-1">{topicLine}</div>

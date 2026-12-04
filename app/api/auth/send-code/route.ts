@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
-import { isAuthorizedEmail } from "@/lib/edge-config";
-import { generateOTP, hashOTP, signToken } from "@/lib/auth";
+import { mayGetEmailCode, sessionAccountId } from "@/lib/accounts";
+import { generateOTP, hashOTP, signChallenge, verifyToken } from "@/lib/auth";
 
 let _resend: Resend | null = null;
 function getResend() {
@@ -11,7 +11,14 @@ function getResend() {
 
 export async function POST(request: NextRequest) {
   try {
-    const { email } = await request.json();
+    const { email, purpose } = await request.json();
+    // "link": the signed-in user adds this email to their account (any
+    // address they can receive mail at); else a sign-in, for listed emails
+    const linkTo =
+      purpose === "link" ? sessionAccountId(await verifyToken(request.cookies.get("auth_token")?.value ?? "")) : "";
+    if (purpose === "link" && (!linkTo || linkTo === "guest" || linkTo === "admin")) {
+      return NextResponse.json({ error: "请先登录", code: "signed_out" }, { status: 401 });
+    }
 
     if (!email || typeof email !== "string") {
       return NextResponse.json(
@@ -21,9 +28,12 @@ export async function POST(request: NextRequest) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return NextResponse.json({ error: "请输入邮箱地址", code: "email_required" }, { status: 400 });
+    }
 
     // Check if email is authorized
-    const authorized = await isAuthorizedEmail(normalizedEmail);
+    const authorized = linkTo ? true : await mayGetEmailCode(normalizedEmail);
     if (!authorized) {
       return NextResponse.json(
         { error: "该邮箱未被授权，请联系管理员", code: "email_not_allowed" },
@@ -34,9 +44,8 @@ export async function POST(request: NextRequest) {
     // Generate OTP and challenge token
     const otp = generateOTP();
     const otpHash = await hashOTP(otp);
-    const challengeToken = await signToken(
-      { email: normalizedEmail, otpHash },
-      "5m"
+    const challengeToken = await signChallenge(
+      linkTo ? { email: normalizedEmail, otpHash, linkTo } : { email: normalizedEmail, otpHash }
     );
 
     // Send OTP via Resend

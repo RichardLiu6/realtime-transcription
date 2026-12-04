@@ -46,7 +46,9 @@ export interface MeetingRecording {
 export interface MeetingSummary {
   id: string;
   title: string;
+  // An email the owner signs in with ("" when none), and their name
   ownerEmail: string;
+  ownerName: string;
   createdAt: string;
   durationMs: number;
   entryCount: number;

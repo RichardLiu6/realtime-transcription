@@ -1,9 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
-import { signToken } from "@/lib/auth";
+import { signToken, verifyToken } from "@/lib/auth";
+import { getAccount, sessionAccountId } from "@/lib/accounts";
+
+// Admin page access: an account with the admin role (checked against the
+// database, so taking the role away works within a day), or the password
+// (kept as a way in when sign-in is broken; owner's call 2026-12-03)
+async function adminCookie(response: NextResponse) {
+  const adminToken = await signToken({ isAdmin: true }, "24h");
+  response.cookies.set("admin_token", adminToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 60 * 60 * 24,
+    path: "/",
+  });
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const { password } = await request.json();
+    const { password, useAccount } = await request.json();
+
+    if (useAccount === true) {
+      const id = sessionAccountId(await verifyToken(request.cookies.get("auth_token")?.value ?? ""));
+      const account = id && id !== "guest" && id !== "admin" ? await getAccount(id) : null;
+      if (account?.role !== "admin") {
+        return NextResponse.json({ error: "你的账号不是管理员" }, { status: 403 });
+      }
+      const response = NextResponse.json({ success: true });
+      await adminCookie(response);
+      return response;
+    }
     const adminPassword = process.env.ADMIN_PASSWORD;
 
     if (!adminPassword) {

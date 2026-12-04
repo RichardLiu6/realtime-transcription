@@ -149,12 +149,30 @@ CREATE TABLE IF NOT EXISTS api_tokens (
   last_used_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS api_tokens_email ON api_tokens (email, created_at);
-CREATE TABLE IF NOT EXISTS lark_logins (
-  email text PRIMARY KEY,
-  union_id text NOT NULL,
+-- Accounts (lib/accounts.ts, owner's call 2026-12-03): one per person, with
+-- several ways to sign in (an email code, Lark through the platform). Every
+-- other table's "email" column holds the account id: an account that existed
+-- before (an email on the old Edge Config list) keeps its email as id, so its
+-- data didn't move; accounts made since get "u_…"
+CREATE TABLE IF NOT EXISTS accounts (
+  id text PRIMARY KEY,
   name text NOT NULL DEFAULT '',
-  last_login_at timestamptz NOT NULL DEFAULT now()
+  listed boolean NOT NULL DEFAULT false,
+  role text NOT NULL DEFAULT 'user',
+  model text,
+  ai_terms boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_login_at timestamptz,
+  last_lark_login_at timestamptz
 );
+CREATE TABLE IF NOT EXISTS account_logins (
+  kind text NOT NULL,
+  value text NOT NULL,
+  account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (kind, value)
+);
+CREATE INDEX IF NOT EXISTS account_logins_account ON account_logins (account_id);
 CREATE TABLE IF NOT EXISTS sync_state (
   key text PRIMARY KEY,
   synced_to timestamptz NOT NULL

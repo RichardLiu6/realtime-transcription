@@ -101,7 +101,7 @@ export default function MeetingsPage() {
                     {m.shared && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5">
                         <Users className="size-3.5" aria-hidden />
-                        {t("meetings_shared")} · {m.ownerEmail}
+                        {t("meetings_shared")} · {m.ownerName || m.ownerEmail}
                       </span>
                     )}
                   </div>

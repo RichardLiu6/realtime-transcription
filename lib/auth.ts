@@ -26,6 +26,28 @@ export async function verifyToken(token: string) {
   }
 }
 
+// The sign-in code's challenge (holds the email and the code's hash for 5
+// minutes) is signed with its own key: signed with JWT_SECRET it was also a
+// valid login cookie for that email, without the code
+function challengeSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET is not set");
+  return new TextEncoder().encode(`${secret}:otp-challenge`);
+}
+
+export async function signChallenge(payload: Record<string, unknown>) {
+  return new SignJWT(payload).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("5m").sign(challengeSecret());
+}
+
+export async function verifyChallenge(token: string) {
+  try {
+    const { payload } = await jwtVerify(token, challengeSecret());
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 export function generateOTP(): string {
   const array = new Uint32Array(1);
   crypto.getRandomValues(array);

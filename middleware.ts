@@ -29,6 +29,8 @@ export async function middleware(request: NextRequest) {
     // API for scripts / the CLI: a personal token (Authorization: Bearer
     // abl_…), checked by the routes themselves (lib/apiAuth.ts)
     pathname.startsWith("/api/v1/") ||
+    // The ABL platform reading usage (HMAC token checked by the route)
+    pathname === "/api/platform/usage" ||
     // The CLI itself (public/abl.mjs, no secrets), fetched with curl
     pathname === "/abl.mjs" ||
     // How AI agents use that API (lib/agentGuide.ts), no token in it

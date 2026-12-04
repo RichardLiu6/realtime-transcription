@@ -7,6 +7,7 @@
 import { randomBytes } from "crypto";
 import type { NextRequest } from "next/server";
 import { verifyToken } from "@/lib/auth";
+import { sessionAccountId, shareKeys } from "@/lib/accounts";
 import { query, transaction, RETENTION_DAYS } from "@/lib/meetings/db";
 import { deleteRecordingFiles } from "@/lib/meetings/audio";
 import { cleanTopic } from "@/lib/termPackTypes";
@@ -20,25 +21,30 @@ import type {
 } from "@/lib/meetings/types";
 
 export interface User {
+  // The account id (lib/accounts.ts; for accounts from before 2026-12 their
+  // email). Every "email" column holds it.
   email: string;
 }
 
 // The logged-in user; guests (meeting-code logins) have no saved meetings
 export async function currentUser(req: NextRequest): Promise<User | null> {
   const payload = await verifyToken(req.cookies.get("auth_token")?.value ?? "");
-  const email = typeof payload?.email === "string" ? payload.email.toLowerCase() : "";
+  const raw = sessionAccountId(payload);
+  // Older cookies carry the email as written; account ids "u_…" are case-sensitive
+  const email = raw.includes("@") ? raw.toLowerCase() : raw;
   if (!email || payload?.role === "guest" || email === "guest") return null;
   return { email };
 }
 
 export type Access = "owner" | "shared";
 
+// Shared with the account (old shares) or with any email it signs in with
 export async function accessOf(id: string, email: string): Promise<Access | null> {
   const rows = await query<{ owner_email: string; shared: boolean }>(
     `SELECT owner_email,
-            EXISTS (SELECT 1 FROM meeting_shares s WHERE s.meeting_id = m.id AND s.email = $2) AS shared
+            EXISTS (SELECT 1 FROM meeting_shares s WHERE s.meeting_id = m.id AND s.email = ANY($2)) AS shared
        FROM meetings m WHERE id = $1 AND expires_at > now()`,
-    [id, email]
+    [id, await shareKeys(email)]
   );
   const m = rows[0];
   if (!m) return null;
@@ -60,17 +66,24 @@ interface SummaryRow {
   id: string;
   title: string;
   owner_email: string;
+  owner_name: string | null;
+  owner_login_email: string | null;
   created_at: Date;
   duration_ms: number;
   entry_count: number;
   recording_count: string;
 }
 
+// Who owns it, for "shared by …": the account's name and an email it signs in with
+const OWNER_COLUMNS = `(SELECT a.name FROM accounts a WHERE a.id = m.owner_email) AS owner_name,
+            (SELECT l.value FROM account_logins l WHERE l.account_id = m.owner_email AND l.kind = 'email' ORDER BY l.created_at LIMIT 1) AS owner_login_email`;
+
 function toSummary(r: SummaryRow, email: string): MeetingSummary {
   return {
     id: r.id,
     title: r.title,
-    ownerEmail: r.owner_email,
+    ownerEmail: r.owner_login_email ?? (r.owner_email.includes("@") ? r.owner_email : ""),
+    ownerName: r.owner_name || r.owner_login_email || (r.owner_email.includes("@") ? r.owner_email : ""),
     createdAt: new Date(r.created_at).toISOString(),
     durationMs: r.duration_ms,
     entryCount: r.entry_count,
@@ -86,16 +99,17 @@ export async function listMeetings(email: string, search = ""): Promise<MeetingS
   const q = search.trim();
   const rows = await query<SummaryRow>(
     `SELECT m.id, m.title, m.owner_email, m.created_at, m.duration_ms, m.entry_count,
-            (SELECT count(*) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_count
+            (SELECT count(*) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_count,
+            ${OWNER_COLUMNS}
        FROM meetings m
       WHERE m.expires_at > now()
-        AND (m.owner_email = $1 OR EXISTS (SELECT 1 FROM meeting_shares s WHERE s.meeting_id = m.id AND s.email = $1))
+        AND (m.owner_email = $1 OR EXISTS (SELECT 1 FROM meeting_shares s WHERE s.meeting_id = m.id AND s.email = ANY($3)))
         AND (m.entry_count > 0 OR EXISTS (SELECT 1 FROM meeting_recordings r WHERE r.meeting_id = m.id))
         AND ($2 = '' OR m.title ILIKE '%' || $2 || '%'
              OR EXISTS (SELECT 1 FROM meeting_entries e WHERE e.meeting_id = m.id AND e.data::text ILIKE '%' || $2 || '%'))
       ORDER BY m.created_at DESC
       LIMIT 200`,
-    [email, q]
+    [email, q, await shareKeys(email)]
   );
   return rows.map((r) => toSummary(r, email));
 }
@@ -104,7 +118,8 @@ export async function getMeeting(id: string, email: string, access: Access): Pro
   const rows = await query<
     SummaryRow & { expires_at: Date; settings: Partial<MeetingSettings>; speakers: SavedSpeaker[]; summary: string | null }
   >(
-    `SELECT m.*, (SELECT count(*) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_count
+    `SELECT m.*, (SELECT count(*) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_count,
+            ${OWNER_COLUMNS}
        FROM meetings m WHERE m.id = $1`,
     [id]
   );
@@ -268,13 +283,15 @@ export async function adminListMeetings(): Promise<
 > {
   const rows = await query<{
     owner_email: string;
+    owner_name: string | null;
+    owner_login_email: string | null;
     created_at: Date;
     duration_ms: number;
     entry_count: number;
     recording_bytes: string | null;
     shared_with: string;
   }>(
-    `SELECT m.owner_email, m.created_at, m.duration_ms, m.entry_count,
+    `SELECT m.owner_email, m.created_at, m.duration_ms, m.entry_count, ${OWNER_COLUMNS},
             (SELECT sum(size_bytes) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_bytes,
             (SELECT count(*) FROM meeting_shares s WHERE s.meeting_id = m.id) AS shared_with
        FROM meetings m
@@ -283,7 +300,7 @@ export async function adminListMeetings(): Promise<
       LIMIT 500`
   );
   return rows.map((r) => ({
-    ownerEmail: r.owner_email,
+    ownerEmail: [r.owner_name, r.owner_login_email ?? r.owner_email].filter(Boolean).join(" · "),
     createdAt: new Date(r.created_at).toISOString(),
     durationMs: r.duration_ms,
     entryCount: r.entry_count,

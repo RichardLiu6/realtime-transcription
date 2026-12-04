@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { signToken } from "@/lib/auth";
-import { getUserByEmail } from "@/lib/edge-config";
-import { claimTicket, LARK_SESSION_DAYS, publicOrigin, recordLarkLogin, SSO_STATE_COOKIE, ssoSecret, verifyTicket } from "@/lib/larkSso";
+import { verifyToken } from "@/lib/auth";
+import { AccountError, larkSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
+import { claimTicket, publicOrigin, SSO_LINK_COOKIE, SSO_STATE_COOKIE, ssoSecret, verifyTicket } from "@/lib/larkSso";
 
-// Back from the platform with a ticket: check it, then sign in by email
+// Back from the platform with a ticket: check it, then sign in to the account
+// with this Lark id (the platform's user id) — or, coming from the account
+// page (/start?link=1), add Lark to the signed-in account
 export async function GET(req: NextRequest) {
   // The host the browser used (the login cookie must land on it)
   const origin = publicOrigin(req);
-  const fail = (code: string) => {
-    const res = NextResponse.redirect(new URL(`/login?sso=${code}`, origin));
+  const clear = (res: NextResponse) => {
     res.cookies.set(SSO_STATE_COOKIE, "", { path: "/api/auth/sso", maxAge: 0 });
+    res.cookies.set(SSO_LINK_COOKIE, "", { path: "/api/auth/sso", maxAge: 0 });
+    res.headers.set("Cache-Control", "no-store");
+    res.headers.set("Referrer-Policy", "no-referrer");
     return res;
   };
+  const linking = req.cookies.get(SSO_LINK_COOKIE)?.value === "1";
+  const fail = (code: string) =>
+    clear(NextResponse.redirect(new URL(linking ? `/settings/account?error=${code}` : `/login?sso=${code}`, origin)));
   const secret = ssoSecret();
   if (!secret) return fail("unavailable");
   const ticket = req.nextUrl.searchParams.get("ticket") ?? "";
@@ -22,23 +29,29 @@ export async function GET(req: NextRequest) {
   if (!t) return fail("invalid");
   if (!(await claimTicket(t.jti))) return fail("expired");
 
-  await recordLarkLogin(t).catch((error) => console.error("[sso] record login failed:", error));
-  // A name given in this site's admin page wins over Lark's
-  const listed = await getUserByEmail(t.email).catch(() => null);
-  const name = listed?.name || t.name;
-  const authToken = await signToken({ email: t.email, name, via: "lark" }, `${LARK_SESSION_DAYS}d`);
-  console.log(`[sso] lark login ${t.email.split("@")[1]}`);
+  if (linking) {
+    const session = await verifyToken(req.cookies.get("auth_token")?.value ?? "");
+    const id = sessionAccountId(session);
+    if (!id || session?.role === "guest" || id === "guest" || id === "admin") return fail("signed_out");
+    try {
+      const { merged } = await linkLogin(id, "lark", t.unionId);
+      console.log(`[sso] lark linked${merged ? " (merged an account)" : ""}`);
+      return clear(NextResponse.redirect(new URL(`/settings/account?linked=lark${merged ? "&merged=1" : ""}`, origin), 303));
+    } catch (error) {
+      if (error instanceof AccountError) return fail(error.code);
+      console.error("[sso] link failed:", error);
+      return fail("unavailable");
+    }
+  }
 
-  const res = NextResponse.redirect(new URL("/", origin), 303);
-  res.cookies.set("auth_token", authToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * LARK_SESSION_DAYS,
-    path: "/",
-  });
-  res.cookies.set(SSO_STATE_COOKIE, "", { path: "/api/auth/sso", maxAge: 0 });
-  res.headers.set("Cache-Control", "no-store");
-  res.headers.set("Referrer-Policy", "no-referrer");
-  return res;
+  try {
+    const account = await larkSignIn(t);
+    console.log(`[sso] lark login${t.email ? ` ${t.email.split("@")[1]}` : " (no email)"}`);
+    const res = NextResponse.redirect(new URL("/", origin), 303);
+    await setSession(res, account, "lark");
+    return clear(res);
+  } catch (error) {
+    console.error("[sso] sign-in failed:", error);
+    return fail("unavailable");
+  }
 }

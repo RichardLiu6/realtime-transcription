@@ -31,7 +31,8 @@ const SUPPORTED_MODELS = [
 ];
 
 interface UsageUser {
-  email: string;
+  email: string; // the account id
+  label: string; // its name · email
   sttSeconds: number;
   translateCalls: number;
   provisionalCalls: number;
@@ -84,19 +85,17 @@ function contextValue(v: unknown): string {
   return typeof v === "string" ? v : JSON.stringify(v);
 }
 
-interface MonthlyUsage {
-  stt_seconds: number;
-  llm_input_tokens: number;
-  llm_output_tokens: number;
-}
-
+// An account (lib/accounts.ts): on this site's list (email code) and/or Lark
 interface User {
-  email: string;
+  id: string;
   name: string;
-  addedAt: string;
+  emails: string[];
+  lark: boolean;
+  listed: boolean;
+  role: "user" | "admin";
   model?: string;
   aiTerms?: boolean;
-  usage?: Record<string, MonthlyUsage>;
+  lastLoginAt: string | null;
 }
 
 interface Meeting {
@@ -269,7 +268,7 @@ export default function AdminPage() {
         setError(data.error || "添加失败");
         return;
       }
-      setSuccess(`已添加 ${data.user.email}`);
+      setSuccess(`已添加 ${data.user.emails[0] ?? data.user.name}`);
       setEmail("");
       setName("");
       fetchUsers();
@@ -280,22 +279,22 @@ export default function AdminPage() {
     }
   };
 
-  const handleDelete = async (userEmail: string) => {
+  const handleDelete = async (user: User) => {
     setError("");
     setSuccess("");
-    setDeleting(userEmail);
+    setDeleting(user.id);
     try {
       const res = await fetch("/api/admin/users", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: userEmail }),
+        body: JSON.stringify({ id: user.id }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "删除失败");
         return;
       }
-      setSuccess(`已删除 ${userEmail}`);
+      setSuccess(`已把 ${user.name} 移出名单`);
       fetchUsers();
     } catch {
       setError("网络错误");
@@ -304,19 +303,40 @@ export default function AdminPage() {
     }
   };
 
-  const handleModelChange = async (userEmail: string, model: string) => {
+  const patchUser = async (user: User, patch: Record<string, unknown>, done: string) => {
+    setError("");
+    setSuccess("");
     try {
       const res = await fetch("/api/admin/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: userEmail, model: model || null }),
+        body: JSON.stringify({ id: user.id, ...patch }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "更新失败");
         return;
       }
-      setSuccess(`已更新 ${userEmail} 的模型`);
+      setSuccess(done);
+      fetchUsers();
+    } catch {
+      setError("网络错误");
+    }
+  };
+
+  const handleModelChange = async (userEmail: string, model: string) => {
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: userEmail, model: model || null }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "更新失败");
+        return;
+      }
+      setSuccess(`已更新模型`);
       fetchUsers();
     } catch {
       setError("网络错误");
@@ -328,14 +348,14 @@ export default function AdminPage() {
       const res = await fetch("/api/admin/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: userEmail, aiTerms }),
+        body: JSON.stringify({ id: userEmail, aiTerms }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "更新失败");
         return;
       }
-      setSuccess(`已${aiTerms ? "开通" : "关闭"} ${userEmail} 的 AI 生成术语`);
+      setSuccess(`已${aiTerms ? "开通" : "关闭"} AI 生成术语`);
       fetchUsers();
     } catch {
       setError("网络错误");
@@ -436,9 +456,9 @@ export default function AdminPage() {
             <>
           {/* Users: add in the header, one line per user */}
           <AdminSection
-            title="已授权用户"
+            title="用户"
             count={users.length}
-            info="AI 术语：允许该用户用 AI 生成术语（默认关闭）。下拉框：该用户的翻译模型。"
+            info="每人一个账号，可以有多种登录方式：名单里的邮箱用验证码登录（外部人员，在这里添加）；Lark 员工经公司平台登录，谁能用由平台的 translate.use 决定，第一次登录自动出现在这里。用户可在「账号与登录方式」里自己绑定邮箱或 Lark，同一人的数据会合并。管理员：可进后台（用自己的账号）。AI 术语：允许用 AI 生成术语（默认关闭）。下拉框：翻译模型。移出名单：不能再用邮箱验证码登录，会议和用量保留。"
             data-admin-users
             actions={
               <div className="flex items-center gap-1" onKeyDown={handleKeyDown}>
@@ -469,11 +489,25 @@ export default function AdminPage() {
             ) : (
               <ul className="divide-y divide-border">
                 {users.map((user) => (
-                  <li key={user.email} className="flex items-center gap-2 px-3 py-1.5">
-                    <p className="min-w-0 flex-1 truncate text-sm" title={user.email}>
-                      <span className="font-medium text-foreground">{user.name}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">{user.email}</span>
+                  <li key={user.id} className="flex items-center gap-2 px-3 py-1.5" data-admin-user={user.id}>
+                    <p className="min-w-0 flex-1 truncate text-sm" title={[...user.emails, user.lark ? "Lark" : ""].filter(Boolean).join(" · ")}>
+                      <span className="font-medium text-foreground">{user.name || user.emails[0]}</span>
+                      {user.lark && <span className="ml-2 rounded bg-blue-50 px-1 text-[11px] text-blue-700">Lark</span>}
+                      {user.listed && <span className="ml-1 rounded bg-gray-100 px-1 text-[11px] text-gray-600">名单</span>}
+                      <span className="ml-2 text-xs text-muted-foreground">{user.emails.join(" · ")}</span>
                     </p>
+                    <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title="可以用自己的账号进后台">
+                      <input
+                        type="checkbox"
+                        checked={user.role === "admin"}
+                        onChange={(e) =>
+                          patchUser(user, { role: e.target.checked ? "admin" : "user" }, `已${e.target.checked ? "设为" : "取消"}管理员：${user.name}`)
+                        }
+                        className="size-3.5 accent-foreground"
+                        data-admin-role
+                      />
+                      管理员
+                    </label>
                     <label
                       className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
                       title="允许该用户用 AI 生成术语（默认关闭）"
@@ -481,7 +515,7 @@ export default function AdminPage() {
                       <input
                         type="checkbox"
                         checked={user.aiTerms === true}
-                        onChange={(e) => handleAiTermsChange(user.email, e.target.checked)}
+                        onChange={(e) => handleAiTermsChange(user.id, e.target.checked)}
                         className="size-3.5 accent-foreground"
                         data-admin-ai-terms
                       />
@@ -489,7 +523,7 @@ export default function AdminPage() {
                     </label>
                     <select
                       value={user.model || ""}
-                      onChange={(e) => handleModelChange(user.email, e.target.value)}
+                      onChange={(e) => handleModelChange(user.id, e.target.value)}
                       className="h-7 w-32 shrink-0 rounded border border-input bg-background px-1 text-xs text-muted-foreground"
                     >
                       {SUPPORTED_MODELS.map((m) => (
@@ -501,12 +535,13 @@ export default function AdminPage() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      onClick={() => handleDelete(user.email)}
-                      disabled={deleting === user.email}
-                      className="shrink-0 text-muted-foreground hover:text-destructive"
-                      aria-label={`删除 ${user.email}`}
+                      onClick={() => handleDelete(user)}
+                      disabled={deleting === user.id || !user.listed}
+                      className={`shrink-0 text-muted-foreground hover:text-destructive ${user.listed ? "" : "invisible"}`}
+                      aria-label={`把 ${user.name} 移出名单`}
+                      title="移出名单（不能再用邮箱验证码登录；Lark 登录由平台决定）"
                     >
-                      {deleting === user.email ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                      {deleting === user.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
                     </Button>
                   </li>
                 ))}
@@ -656,7 +691,7 @@ export default function AdminPage() {
                             .map((m) => `${m.model}: ${m.calls} 次, ${formatTokens(m.inputTokens)}↑ ${formatTokens(m.outputTokens)}↓, ${usd(m.costUsd)}`)
                             .join("\n")}
                         >
-                          {u.email === "guest" ? "访客（会议码）" : u.email === "" ? "未标记转录" : u.email}
+                          {u.email === "guest" ? "访客（会议码）" : u.email === "" ? "未标记转录" : u.label || u.email}
                         </td>
                         <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{Math.round(u.sttSeconds / 60)} 分</td>
                         <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">

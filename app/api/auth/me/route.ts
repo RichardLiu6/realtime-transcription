@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { canUseAiTerms } from "@/lib/edge-config";
+import { canUseAiTerms, emailsOf, getAccount, larkIdOf, sessionAccountId } from "@/lib/accounts";
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get("auth_token")?.value;
@@ -13,8 +13,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ user: null }, { status: 401 });
   }
 
+  // The account's emails (the cookie's `email` is the account id)
+  const id = sessionAccountId(payload);
+  const account = id && id !== "guest" && id !== "admin" ? await getAccount(id).catch(() => null) : null;
   return NextResponse.json({
-    user: { email: payload.email, name: payload.name, role: payload.role },
+    user: {
+      email: account ? (emailsOf(account)[0] ?? "") : payload.email,
+      name: account?.name || payload.name,
+      role: payload.role,
+      lark: account ? !!larkIdOf(account) : false,
+    },
     // Admin-granted features
     aiTerms: await canUseAiTerms(payload),
   });

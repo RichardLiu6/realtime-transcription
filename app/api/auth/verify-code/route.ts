@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken, hashOTP, signToken } from "@/lib/auth";
-import { getUserByEmail } from "@/lib/edge-config";
+import { verifyChallenge, verifyToken, hashOTP } from "@/lib/auth";
+import { AccountError, emailSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify challenge token
-    const payload = await verifyToken(challengeToken);
+    const payload = await verifyChallenge(challengeToken);
     if (!payload || !payload.email || !payload.otpHash) {
       return NextResponse.json(
         { error: "验证码已过期，请重新发送", code: "code_expired" },
@@ -31,23 +31,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get user info
     const email = payload.email as string;
-    const user = await getUserByEmail(email);
-    const name = user?.name || email;
 
-    // Issue 15-day auth token
-    const authToken = await signToken({ email, name }, "15d");
+    // Adding the email to the signed-in account (the code proved it's theirs):
+    // an account that signed in with it before is merged in
+    if (typeof payload.linkTo === "string") {
+      const session = await verifyToken(request.cookies.get("auth_token")?.value ?? "");
+      if (sessionAccountId(session) !== payload.linkTo) {
+        return NextResponse.json({ error: "请先登录", code: "signed_out" }, { status: 401 });
+      }
+      try {
+        const { merged } = await linkLogin(payload.linkTo, "email", email);
+        return NextResponse.json({ success: true, linked: "email", merged });
+      } catch (error) {
+        if (error instanceof AccountError) return NextResponse.json({ error: error.code, code: error.code }, { status: 409 });
+        throw error;
+      }
+    }
 
-    const response = NextResponse.json({ success: true, name });
-    response.cookies.set("auth_token", authToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 15, // 15 days
-      path: "/",
-    });
-
+    // Sign in: the account with this email, if it is on the list
+    const account = await emailSignIn(email);
+    if (!account) {
+      return NextResponse.json({ error: "该邮箱未被授权，请联系管理员", code: "email_not_allowed" }, { status: 403 });
+    }
+    const response = NextResponse.json({ success: true, name: account.name || email });
+    await setSession(response, account, "email");
     return response;
   } catch (err) {
     console.error("Verify code error:", err);

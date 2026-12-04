@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { meetingsAvailable } from "@/lib/meetings/db";
 import { monthKey, SONIOX_USD_PER_HOUR, usageForMonth } from "@/lib/usage";
+import { accountLabels } from "@/lib/accounts";
 import { sonioxMonths, sonioxUsageAvailable, sonioxUsageForMonth, syncSonioxUsage, type SonioxMonth } from "@/lib/sonioxUsage";
 
 // Copy Soniox's usage logs when the last copy is older than this
@@ -28,7 +29,9 @@ export async function GET(req: NextRequest) {
       }
       [soniox, extraMonths] = await Promise.all([sonioxUsageForMonth(month), sonioxMonths()]);
     }
-    const { months, users } = await usageForMonth(month, soniox);
+    const [{ months, users: rows }, labels] = await Promise.all([usageForMonth(month, soniox), accountLabels()]);
+    // Rows are per account id; the name (and an email) to show
+    const users = rows.map((u) => ({ ...u, label: labels.get(u.email) ?? u.email }));
     const allMonths = Array.from(new Set([month, monthKey(), ...months, ...extraMonths])).sort().reverse();
     return NextResponse.json({
       available: true,
