@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { mayGetEmailCode, sessionAccountId } from "@/lib/accounts";
+import { withinDailyLimit } from "@/lib/rateLimit";
 import { generateOTP, hashOTP, signChallenge, verifyToken } from "@/lib/auth";
 
 let _resend: Resend | null = null;
@@ -39,6 +40,19 @@ export async function POST(request: NextRequest) {
         { error: "该邮箱未被授权，请联系管理员", code: "email_not_allowed" },
         { status: 403 }
       );
+    }
+
+    // Codes sent are limited (each code allows 5 tries, verify-code): per
+    // address and network, so one sender gets at most 50 guesses a day at an
+    // address yet can't block its owner elsewhere; per network, so a sender
+    // can't spread over many addresses
+    const ip = request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+    const sends = await Promise.all([
+      withinDailyLimit("otp-send", `${normalizedEmail}|${ip}`, 10),
+      withinDailyLimit("otp-send-ip", ip, 30),
+    ]);
+    if (!sends.every(Boolean)) {
+      return NextResponse.json({ error: "验证码请求次数过多，请明天再试", code: "too_many" }, { status: 429 });
     }
 
     // Generate OTP and challenge token

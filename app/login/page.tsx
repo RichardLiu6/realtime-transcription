@@ -11,7 +11,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 // Server error codes (/api/auth/*) → message in the interface language
 const AUTH_CODES = [
   "email_required", "email_not_allowed", "code_required", "code_expired", "code_wrong",
-  "meeting_code_required", "meeting_invalid", "meeting_expired", "send_failed", "server_error",
+  "meeting_code_required", "meeting_invalid", "meeting_expired", "send_failed", "server_error", "too_many",
 ];
 
 type Stage = "email" | "code" | "meeting";
