@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { tokenUser } from "@/lib/apiTokens";
 import { meetingsAvailable } from "@/lib/meetings/db";
 import { withinDailyLimit } from "@/lib/rateLimit";
-import { isAuthorizedEmail } from "@/lib/edge-config";
-import { recentLarkLogin } from "@/lib/larkSso";
+import { accountMayUseApi } from "@/lib/accounts";
 
 // Requests per token per day (a script can't hammer the database)
 const DAILY_LIMIT = 2000;
@@ -20,18 +19,11 @@ export async function apiUser(req: NextRequest): Promise<{ email: string } | { r
       ),
     };
   }
-  // A token outlives the 15-day login: it stops working when its owner is
-  // taken off the user list (the admin logs in as "admin", not listed).
-  // Without Edge Config (local dev) there is no list to check.
-  if (user.email !== "admin" && process.env.EDGE_CONFIG) {
-    const listed = await isAuthorizedEmail(user.email).catch(() => null);
-    if (listed === null) return { response: NextResponse.json({ error: "Try again later" }, { status: 503 }) };
-    // Employees signing in through Lark (the platform's translate.use) aren't
-    // on the list: their token works while they signed in within a week
-    if (!listed && !(await recentLarkLogin(user.email).catch(() => false))) {
-      return { response: NextResponse.json({ error: "Account no longer has access" }, { status: 403 }) };
-    }
-  }
+  // A token outlives the login: it works while its account is on the list,
+  // an admin, or signed in through Lark within a week (lib/accounts.ts)
+  const allowed = await accountMayUseApi(user.email);
+  if (allowed === null) return { response: NextResponse.json({ error: "Try again later" }, { status: 503 }) };
+  if (!allowed) return { response: NextResponse.json({ error: "Account no longer has access" }, { status: 403 }) };
   if (!(await withinDailyLimit("api", user.tokenId, DAILY_LIMIT))) {
     return { response: NextResponse.json({ error: "Daily limit reached" }, { status: 429 }) };
   }

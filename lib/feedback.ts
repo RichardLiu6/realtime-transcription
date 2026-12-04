@@ -1,6 +1,7 @@
 // In-app feedback from logged-in users (Postgres `feedback`, read on the
 // admin page). Server only.
 
+import { accountKey } from "@/lib/accounts";
 import { randomBytes } from "crypto";
 import { query } from "@/lib/meetings/db";
 
@@ -35,7 +36,7 @@ export async function addFeedback(
 ): Promise<void> {
   await query(`INSERT INTO feedback (id, email, topic, message, context) VALUES ($1, $2, $3, $4, $5)`, [
     randomBytes(16).toString("base64url"),
-    email.toLowerCase(),
+    accountKey(email),
     topic,
     message,
     context === null ? null : JSON.stringify(context),

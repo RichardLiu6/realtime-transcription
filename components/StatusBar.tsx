@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AUTO_STOP_MIN } from "@/hooks/useAutoStop";
 import { useRouter } from "next/navigation";
-import { Loader2, LogOut, User, Shield, PanelLeft, LayoutDashboard, Move, AudioLines, TimerOff, Settings2, ChevronDown, MonitorPlay, FolderClock, KeyRound, MessageSquare, Wifi } from "lucide-react";
+import { Loader2, LogOut, User, Shield, PanelLeft, LayoutDashboard, Move, AudioLines, TimerOff, Settings2, ChevronDown, MonitorPlay, FolderClock, KeyRound, MessageSquare, Wifi, UserRound } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -514,6 +514,19 @@ export default function StatusBar({
                       >
                         <FolderClock className="size-3.5" aria-hidden />
                         {t("my_meetings")}
+                      </a>
+                    )}
+                    {meetingsLink && (
+                      // One account, several ways to sign in (email, Lark)
+                      <a
+                        href="/settings/account"
+                        target="_blank"
+                        rel="noopener"
+                        data-account-link
+                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
+                      >
+                        <UserRound className="size-3.5" aria-hidden />
+                        {t("acct_title")}
                       </a>
                     )}
                     {meetingsLink && (

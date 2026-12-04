@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { recordSuggestion } from "@/lib/officialTerms";
-import { canUseAiTerms } from "@/lib/edge-config";
+import { canUseAiTerms } from "@/lib/accounts";
 import { verifyToken } from "@/lib/auth";
 import { getOpenRouter } from "@/lib/openrouter";
 import { openRouterUsage, trackUsage } from "@/lib/usage";

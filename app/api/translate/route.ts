@@ -3,7 +3,8 @@ import { cleanTopic } from "@/lib/termPackTypes";
 import { NextRequest, NextResponse } from "next/server";
 import { getOpenRouter } from "@/lib/openrouter";
 import { verifyToken } from "@/lib/auth";
-import { getUserModel, getDefaultModel } from "@/lib/edge-config";
+import { getDefaultModel } from "@/lib/edge-config";
+import { accountModel, sessionAccountId } from "@/lib/accounts";
 import { openRouterUsage, trackUsage } from "@/lib/usage";
 import { FALLBACK_CHAIN, isSupportedModel, MAX_PRICE, modelLabel, TRIAL_MODELS } from "@/lib/models";
 import { collapseRepeats, isDegenerate } from "@/lib/degenerate";
@@ -133,7 +134,7 @@ async function resolveModel(req: NextRequest, requestedModel?: string): Promise<
     if (payload?.email && typeof payload.email === "string") {
       // Edge Config unreachable: translate with the default model rather
       // than not at all
-      return getUserModel(payload.email).catch((error) => {
+      return accountModel(sessionAccountId(payload)).catch((error) => {
         console.error("User model lookup failed, using the default:", error instanceof Error ? error.message : error);
         return getDefaultModel();
       });

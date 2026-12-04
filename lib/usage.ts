@@ -10,6 +10,7 @@
 // Rows are incremented atomically (INSERT … ON CONFLICT DO UPDATE), and
 // recorded with after() so the write completes after the response is sent.
 
+import { accountKey } from "@/lib/accounts";
 import { after, type NextRequest } from "next/server";
 import { verifyToken } from "@/lib/auth";
 import { meetingsAvailable, query } from "@/lib/meetings/db";
@@ -55,7 +56,7 @@ export async function recordUsage(email: string, d: UsageDelta): Promise<void> {
        cost_usd = usage_monthly.cost_usd + EXCLUDED.cost_usd,
        seconds = usage_monthly.seconds + EXCLUDED.seconds`,
     [
-      email.toLowerCase(),
+      accountKey(email),
       monthKey(),
       d.kind,
       d.model ?? "",

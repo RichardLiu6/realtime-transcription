@@ -36,9 +36,11 @@
 - 邮件不是卡点：2026-12-03 用线上同款验证码邮件发到 QQ 邮箱，Resend 已送达、进收件箱（国内邮箱可收）
 - 发版后跑 `node scripts/probe-china.mjs`（必需项过半节点不通则退出码 1）
 - 备选（Soniox 国内不通时才需要）：讯飞 / 字节火山语音识别作为第三个引擎（类似 R2T2 接入）；个别运营商不稳可考虑国内加速
+- 2026-12-04 北京上午 11 点实测：API 总失败率 4.9%，联通 13% 触发规则→建议做方案 B，但失败全来自福州联通一个探针（连 Soniox 也断，反代救不了），建议先补测北京晚高峰再定（docs/network/china-probe-2026-12-04-1100-beijing.md）
 
-## #9 [2026-12-03] 用 Lark 登录（员工经 ABL 平台 SSO）— 已上线，待 Lark 邮箱权限 + 分配 translate.use
-- 已做（12-03）：本站 PR #56 合并；平台 abl-ai-core main 合入 `richard-cc/translate-sso`（+ 去掉预览域名通配，防别的 Vercel 团队起同名后缀骗票）；同一个 `TRANSLATE_SSO_SECRET` 写入两边 Vercel（Production + Preview）并重新部署；线上 /api/auth/sso/config = available，平台对非白名单回跳 400
-- 差：Lark 开发者后台给平台登录用的应用 lark-cli-agent 开 `contact:user.email:readonly`（个人邮箱）+ `contact:user.employee:readonly`（企业邮箱）并发版；平台「员工与权限」里给人 / 部门开 `translate.use`；真人点一次验证（没拿到邮箱 → 看平台登录是否要在 `ABL_LOGIN_SCOPE` 里加这两个 scope）
-- App：TestFlight 新包带 allowNavigation；桌面版从没发过 Release，下次发版自然带上
-- 本地测试：`scripts/test-lark-sso.mjs`（模拟平台签票，17 项）
+## #9 [2026-12-03] 用 Lark 登录 + 一人一账号多种登录方式 — 待上线
+- 12-03 定（Richard）：认人靠账号，不靠邮箱；Lark 登录用平台用户 ID（union_id）关联，邮箱可有可无；一个账号可绑多个邮箱 + 一个 Lark（以后可加手机号）；两边各管各的库，靠 union_id 关联；管理员是账号上的角色，管理员密码保留作应急；外部人员名单在翻译站后台
+- 翻译站：分支 `accounts`（`lib/accounts.ts`、`/settings/account`、`/api/platform/usage`），`scripts/test-accounts.mjs` 41 项 + `test-lark-sso.mjs` 全过；顺手修了验证码 challenge 能直接当登录 cookie 用的老漏洞
+- 平台：abl-ai-core 分支 `translate-accounts`（005f3cc）：票里邮箱可选；员工与权限页显示每人翻译用量
+- 已上线（12-03 早些）：两边 SSO 代码、同一 `TRANSLATE_SSO_SECRET`、TestFlight 202612031757（allowNavigation）
+- 上线后：Richard 在后台把自己账号设为管理员；真人 Lark 登录验证；看平台员工页用量

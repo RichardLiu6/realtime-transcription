@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,21 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Signed in with an admin account: straight in (the password stays for
+  // when that doesn't work)
+  const [trying, setTrying] = useState(true);
+  useEffect(() => {
+    fetch("/api/admin/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ useAccount: true }),
+    })
+      .then((res) => {
+        if (res.ok) window.location.replace("/admin");
+        else setTrying(false);
+      })
+      .catch(() => setTrying(false));
+  }, []);
 
   const handleLogin = async () => {
     setError("");
@@ -44,7 +59,9 @@ export default function AdminLoginPage() {
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             管理后台
           </h1>
-          <p className="text-sm text-muted-foreground">请输入管理员密码</p>
+          <p className="text-sm text-muted-foreground" data-admin-login-hint>
+            {trying ? "正在用你的账号进入…" : "你的账号不是管理员时，可以用管理员密码进入"}
+          </p>
         </div>
 
         <div className="space-y-4" onKeyDown={handleKeyDown}>

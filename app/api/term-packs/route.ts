@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { canUseAiTerms } from "@/lib/edge-config";
+import { canUseAiTerms } from "@/lib/accounts";
 import { currentUser } from "@/lib/meetings/repo";
 import { meetingsAvailable } from "@/lib/meetings/db";
 import { cleanTopic } from "@/lib/termPackTypes";

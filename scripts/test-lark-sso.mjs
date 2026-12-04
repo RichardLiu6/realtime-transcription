@@ -2,8 +2,8 @@
 // started with TRANSLATE_SSO_SECRET, with the platform (ai.americanbestlife.com)
 // mocked in the browser: it signs a ticket the way abl-ai-core's
 // gateway/sso.ts does and redirects back. Then the attacks: replayed ticket,
-// another browser's state, wrong audience / issuer / secret, expired ticket,
-// no email.
+// another browser's state, wrong audience / issuer / secret, expired ticket.
+// A ticket without an email signs in too (the account is keyed by the Lark id).
 //
 //   TRANSLATE_SSO_SECRET=<the server's> node scripts/test-lark-sso.mjs <baseUrl>
 import { createRequire } from "module";
@@ -24,7 +24,8 @@ if (!base || !SECRET) {
   console.error("usage: TRANSLATE_SSO_SECRET=… node scripts/test-lark-sso.mjs <baseUrl>");
   process.exit(2);
 }
-const PLATFORM = "https://ai.americanbestlife.com";
+// The platform the server redirects to (its ABL_PLATFORM_URL)
+const PLATFORM = (process.env.ABL_PLATFORM_URL || "https://ai.americanbestlife.com").replace(/\/+$/, "");
 
 let failures = 0;
 const expect = (cond, msg) => {
@@ -39,7 +40,7 @@ async function ticket(state, over = {}) {
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setIssuer(over.iss ?? "abl-ai-core")
     .setAudience(over.aud ?? "abl-translate")
-    .setSubject("on_union_123")
+    .setSubject(over.sub ?? "on_union_123")
     .setJti(over.jti ?? crypto.randomUUID())
     .setIssuedAt(over.iat ?? Math.floor(Date.now() / 1000))
     .setExpirationTime(over.exp ?? Math.floor(Date.now() / 1000) + 60)
@@ -138,13 +139,21 @@ const bad = [
   ["wrong issuer", { iss: "someone" }],
   ["wrong secret", { secret: "x".repeat(64) }],
   ["expired", { iat: Math.floor(Date.now() / 1000) - 600, exp: Math.floor(Date.now() / 1000) - 300 }],
-  ["no email", { claims: { email: "" } }],
 ];
 for (const [label, over] of bad) {
   const { context, page } = await session(browser, (state) => ticket(state, over));
   await signIn(page);
   expect(ssoParam(page) === "invalid" && (await me(page)) === null, `${label}: refused, not signed in (sso=${ssoParam(page)})`);
   if (label === "wrong audience") expect(await page.getByText("登录验证没通过").isVisible(), "the reason is shown on the login page");
+  await context.close();
+}
+
+// 4b. No email in the ticket: signs in, keyed by the Lark id
+{
+  const { context, page } = await session(browser, (state) => ticket(state, { sub: `on_noemail_${Date.now()}`, claims: { email: undefined } }));
+  await signIn(page);
+  const who = await me(page);
+  expect(new URL(page.url()).pathname === "/" && who?.user?.lark === true && who?.user?.email === "", `no email: signed in by Lark id (${JSON.stringify(who?.user)})`);
   await context.close();
 }
 

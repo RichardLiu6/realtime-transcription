@@ -27,7 +27,8 @@ export function sonioxUsageAvailable(): boolean {
 
 // The client_reference_id for a user (Soniox allows 256 characters)
 export function sonioxClientRef(email: string): string {
-  return email.toLowerCase().slice(0, 256);
+  // The account id; account ids "u_…" are case-sensitive
+  return (email.includes("@") ? email.toLowerCase() : email).slice(0, 256);
 }
 
 interface UsageLog {
