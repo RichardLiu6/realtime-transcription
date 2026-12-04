@@ -42,14 +42,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Codes sent are limited (each code allows 5 tries, verify-code): per
-    // address and network, so one sender gets at most 50 guesses a day at an
-    // address yet can't block its owner elsewhere; per network, so a sender
-    // can't spread over many addresses
+    // Codes sent are limited (each code allows 5 tries, verify-code), so a
+    // 6-digit code can't be guessed: per address and network (10 a day, the
+    // owner on another network isn't blocked by one sender), per network (30,
+    // no spreading over many addresses) and per address whatever the network
+    // (30: at most 150 guesses a day at an address, ~1.5 in 10,000, however
+    // many networks; blocking its owner takes 30 emails to them, and staff
+    // still sign in with Lark)
     const ip = request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     const sends = await Promise.all([
       withinDailyLimit("otp-send", `${normalizedEmail}|${ip}`, 10),
       withinDailyLimit("otp-send-ip", ip, 30),
+      withinDailyLimit("otp-send-email", normalizedEmail, 30),
     ]);
     if (!sends.every(Boolean)) {
       return NextResponse.json({ error: "验证码请求次数过多，请明天再试", code: "too_many" }, { status: 429 });
