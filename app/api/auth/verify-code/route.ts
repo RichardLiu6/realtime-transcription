@@ -4,7 +4,6 @@ import { withinDailyLimit } from "@/lib/rateLimit";
 import { AccountError, emailSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
 
 const MAX_TRIES_PER_CODE = 5;
-const MAX_TRIES_PER_EMAIL = 30;
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,13 +26,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Tries are limited, or a 6-digit code could be guessed online: 5 per
-    // code (a new code takes a new email) and 30 per address a day
+    // code; codes sent are limited in send-code. Not per address: then
+    // anyone could lock its owner out with wrong guesses
     const email = payload.email as string;
-    const tries = await Promise.all([
-      withinDailyLimit("otp-try", typeof payload.jti === "string" ? payload.jti : challengeToken.slice(-32), MAX_TRIES_PER_CODE),
-      withinDailyLimit("otp-try-email", email, MAX_TRIES_PER_EMAIL),
-    ]);
-    if (!tries.every(Boolean)) {
+    const jti = typeof payload.jti === "string" ? payload.jti : challengeToken.slice(-32);
+    if (!(await withinDailyLimit("otp-try", jti, MAX_TRIES_PER_CODE))) {
       return NextResponse.json({ error: "尝试次数过多，请重新发送验证码", code: "code_expired" }, { status: 429 });
     }
 
