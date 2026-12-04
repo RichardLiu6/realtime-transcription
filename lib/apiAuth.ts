@@ -3,6 +3,7 @@ import { tokenUser } from "@/lib/apiTokens";
 import { meetingsAvailable } from "@/lib/meetings/db";
 import { withinDailyLimit } from "@/lib/rateLimit";
 import { isAuthorizedEmail } from "@/lib/edge-config";
+import { recentLarkLogin } from "@/lib/larkSso";
 
 // Requests per token per day (a script can't hammer the database)
 const DAILY_LIMIT = 2000;
@@ -25,7 +26,9 @@ export async function apiUser(req: NextRequest): Promise<{ email: string } | { r
   if (user.email !== "admin" && process.env.EDGE_CONFIG) {
     const listed = await isAuthorizedEmail(user.email).catch(() => null);
     if (listed === null) return { response: NextResponse.json({ error: "Try again later" }, { status: 503 }) };
-    if (!listed) {
+    // Employees signing in through Lark (the platform's translate.use) aren't
+    // on the list: their token works while they signed in within a week
+    if (!listed && !(await recentLarkLogin(user.email).catch(() => false))) {
       return { response: NextResponse.json({ error: "Account no longer has access" }, { status: 403 }) };
     }
   }

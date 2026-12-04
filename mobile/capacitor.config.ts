@@ -12,6 +12,10 @@ const config: CapacitorConfig = {
     url: process.env.CAP_SERVER_URL ?? "https://translate.americanbestlife.com",
     // Shown when the site can't be reached (offline)
     errorPath: "offline.html",
+    // 用 Lark 登录 goes through the ABL platform and Lark's sign-in pages:
+    // keep them inside the app (else iOS opens Safari and the login cookie
+    // lands there, not in the app)
+    allowNavigation: ["ai.americanbestlife.com", "*.larksuite.com"],
   },
   ios: {
     contentInset: "never",
