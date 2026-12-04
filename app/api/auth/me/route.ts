@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     user: {
       email: account ? (emailsOf(account)[0] ?? "") : payload.email,
       name: account?.name || payload.name,
-      role: payload.role,
+      role: account ? (account.role === "admin" ? "admin" : undefined) : payload.role,
       lark: account ? !!larkIdOf(account) : false,
     },
     // Admin-granted features

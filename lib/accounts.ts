@@ -196,11 +196,13 @@ export async function accountModel(accountId: string): Promise<string> {
 // AI-suggested terms: admins always, meeting-code guests never, others when an
 // admin switched it on. The database unreadable → no.
 export async function canUseAiTerms(user: { [claim: string]: unknown }): Promise<boolean> {
-  if (user.role === "admin") return true;
+  // The role is read from the account, not the cookie: a cookie lives up to
+  // 15 days, and an admin role taken away must stop counting at once
   const id = sessionAccountId(user);
   if (user.role === "guest" || !id) return false;
   try {
-    return (await getAccount(id))?.aiTerms === true;
+    const a = await getAccount(id);
+    return a?.role === "admin" || a?.aiTerms === true;
   } catch (error) {
     console.error("[ai-terms] access check failed:", error);
     return false;

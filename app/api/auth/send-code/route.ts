@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
     const otp = generateOTP();
     const otpHash = await hashOTP(otp);
     const challengeToken = await signChallenge(
-      linkTo ? { email: normalizedEmail, otpHash, linkTo } : { email: normalizedEmail, otpHash }
+      // jti: wrong guesses are counted per code (verify-code)
+      { email: normalizedEmail, otpHash, jti: crypto.randomUUID(), ...(linkTo ? { linkTo } : {}) }
     );
 
     // Send OTP via Resend

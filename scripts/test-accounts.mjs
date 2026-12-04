@@ -197,7 +197,10 @@ const X = await larkLogin({ unionId: `on_x_${run}`, name: "徐 Lark" });
   expect(JSON.parse(Buffer.from(viaEmail.cookie.split("=")[1].split(".")[1], "base64url")).uid === yUid, "signing in with Bob's email code now opens the same account");
   const api = await call("/api/v1/meetings", { headers: { Authorization: `Bearer ${tok.json.token}` } });
   expect(api.status === 200 && api.json.meetings.some((m) => m.id === bobMeeting), "Bob's old API token still works, now for the merged account");
-  // Usage for the platform: merged seconds (120 + 60), keyed by Lark id
+  // Usage for the platform: merged seconds (120 + 60), keyed by Lark id.
+  // The server must run without SONIOX_API_KEY (next dev also reads
+  // .env.local): with it, a month that has Soniox's own per-user figures
+  // reports those instead, and these test users have none
   await new Promise((r) => setTimeout(r, 500)); // usage is written after the response
   const bad = await call("/api/platform/usage", { headers: { Authorization: "Bearer nope" } });
   expect(bad.status === 401, "platform usage with a wrong token: 401");
