@@ -37,7 +37,8 @@
 - 发版后跑 `node scripts/probe-china.mjs`（必需项过半节点不通则退出码 1）
 - 备选（Soniox 国内不通时才需要）：讯飞 / 字节火山语音识别作为第三个引擎（类似 R2T2 接入）；个别运营商不稳可考虑国内加速
 
-## #9 [2026-12-03] 用 Lark 登录（员工经 ABL 平台 SSO）— 本站代码已好，待平台端 + 密钥
-- 本站：分支 `lark-login`（`lib/larkSso.ts`、`/api/auth/sso/*`），没设 `TRANSLATE_SSO_SECRET` 时按钮隐藏，可先合并；本地 `scripts/test-lark-sso.mjs` 17 项全过（正常登录、重放、别人的 state、伪造/过期票据、无邮箱）
-- 平台端：abl-ai-core 分支 `richard-cc/translate-sso`（c5c42fd）未合并，线上 `/api/sso/translate` 现在 404
-- 上线还差：两边 Vercel 设同一个 `TRANSLATE_SSO_SECRET`（≥32 位）· Lark 应用开邮箱权限 · 平台里给人/部门分 `translate.use` · App 要新 TestFlight / 桌面版才能在 App 内走完跳转
+## #9 [2026-12-03] 用 Lark 登录（员工经 ABL 平台 SSO）— 已上线，待 Lark 邮箱权限 + 分配 translate.use
+- 已做（12-03）：本站 PR #56 合并；平台 abl-ai-core main 合入 `richard-cc/translate-sso`（+ 去掉预览域名通配，防别的 Vercel 团队起同名后缀骗票）；同一个 `TRANSLATE_SSO_SECRET` 写入两边 Vercel（Production + Preview）并重新部署；线上 /api/auth/sso/config = available，平台对非白名单回跳 400
+- 差：Lark 开发者后台给平台登录用的应用 lark-cli-agent 开 `contact:user.email:readonly`（个人邮箱）+ `contact:user.employee:readonly`（企业邮箱）并发版；平台「员工与权限」里给人 / 部门开 `translate.use`；真人点一次验证（没拿到邮箱 → 看平台登录是否要在 `ABL_LOGIN_SCOPE` 里加这两个 scope）
+- App：TestFlight 新包带 allowNavigation；桌面版从没发过 Release，下次发版自然带上
+- 本地测试：`scripts/test-lark-sso.mjs`（模拟平台签票，17 项）
