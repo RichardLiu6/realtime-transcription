@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Mail, Trash2, UserRound } from "lucide-react";
+import { ArrowLeft, Info, Mail, Trash2, UserRound } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useT, type TranslationKey } from "@/lib/i18n";
 import { appLarkSignIn, appSignInAvailable } from "@/lib/native/larkSignIn";
+import { PLATFORM_ACCOUNT_URL } from "@/lib/platform";
 
 interface AccountView {
   name: string;
@@ -129,6 +130,16 @@ export default function AccountPage() {
           {t("acct_title")}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-gray-700">{t("acct_intro")}</p>
+        {hasLark && (
+          // Staff accounts: who may use this site is decided in AI Core
+          <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-gray-800" data-aicore-managed>
+            <Info className="size-4 shrink-0 text-gray-600" aria-hidden />
+            {t("aicore_managed")}
+            <a href={PLATFORM_ACCOUNT_URL} target="_blank" rel="noopener" className="font-medium text-blue-700 underline-offset-2 hover:underline" data-aicore-account-link>
+              {t("aicore_manage")} →
+            </a>
+          </p>
+        )}
         {message && (
           <p role={message.ok ? "status" : "alert"} data-account-message className={`mt-4 text-sm ${message.ok ? "text-green-800" : "text-red-700"}`}>
             {message.text}

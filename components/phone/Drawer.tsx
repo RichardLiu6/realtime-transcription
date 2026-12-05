@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Loader2, Search, Settings, SquarePen, Users } from "lucide-react";
+import AiCoreLink from "@/components/AiCoreLink";
 import { useLocale, useT, type Locale } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/meetings/format";
 import type { MeetingSummary } from "@/lib/meetings/types";
@@ -24,6 +25,8 @@ interface DrawerProps {
   canSave: boolean;
   current: { id: string; summary: string } | null;
   userName: string;
+  // Signed in through ABL AI Core (or an admin): ← ABL AI Core above the title
+  aiCore: boolean;
   onNewMeeting: () => void;
   onOpenMeeting: (id: string) => void;
   onBackToRecording: () => void;
@@ -38,6 +41,7 @@ export default function Drawer({
   canSave,
   current,
   userName,
+  aiCore,
   onNewMeeting,
   onOpenMeeting,
   onBackToRecording,
@@ -169,6 +173,7 @@ export default function Drawer({
             canSave={canSave}
             current={current}
             userName={userName}
+            aiCore={aiCore}
             locale={locale}
             onNewMeeting={onNewMeeting}
             onOpenMeeting={onOpenMeeting}
@@ -186,6 +191,7 @@ function DrawerBody({
   canSave,
   current,
   userName,
+  aiCore,
   locale,
   onNewMeeting,
   onOpenMeeting,
@@ -229,6 +235,7 @@ function DrawerBody({
 
   return (
     <>
+      {aiCore && <AiCoreLink className="mx-4 mt-2 -mb-1 py-1 text-[13px] text-gray-600 hover:text-foreground" />}
       <div className="flex items-center justify-between px-4 pb-1 pt-2">
         <span className="text-[17px] font-semibold tracking-tight text-foreground">ABL Translate</span>
         <button

@@ -15,6 +15,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { useT, type TranslationKey } from "@/lib/i18n";
+import AiCoreLink from "@/components/AiCoreLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { sidebarShortcutLabel } from "@/components/Sidebar";
 import FeedbackForm from "@/components/FeedbackForm";
@@ -184,6 +185,8 @@ export default function StatusBar({
   const [userName, setUserName] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isGuest, setIsGuest] = useState(false);
+  // Signed in through ABL AI Core (Lark): ← ABL AI Core in the bar
+  const [isLark, setIsLark] = useState(false);
   // User menu: the menu, or the feedback form in its place
   const [menuOpen, setMenuOpen] = useState(false);
   const [feedbackView, setFeedbackView] = useState(false);
@@ -196,6 +199,7 @@ export default function StatusBar({
           setUserName(d.user.name);
           if (d.user.role === "admin") setIsAdmin(true);
           if (d.user.role === "guest") setIsGuest(true);
+          if (d.user.lark) setIsLark(true);
         }
       })
       .catch(() => {});
@@ -472,6 +476,10 @@ export default function StatusBar({
             </PopoverContent>
           </Popover>
 
+          {(isLark || isAdmin) && (
+            <AiCoreLink className="h-8 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" />
+          )}
+
           <LanguageSwitcher />
 
           {/* User menu: name, meetings, feedback, admin panel, log out */}
@@ -502,7 +510,14 @@ export default function StatusBar({
                   </>
                 ) : (
                   <>
-                    <p className="truncate px-2 py-1.5 text-xs text-muted-foreground">{userName}</p>
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                      <p className="truncate">{userName}</p>
+                      {isLark && (
+                        <p className="mt-0.5 text-[11px] leading-snug" data-aicore-managed>
+                          {t("aicore_managed")}
+                        </p>
+                      )}
+                    </div>
                     {meetingsLink && (
                       // New tab: leaving this page would lose the live transcript
                       <a

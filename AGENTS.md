@@ -106,6 +106,8 @@ Audio goes directly from browser to the STT engine — the server never touches 
 
 **For the platform** (`GET /api/platform/usage?month=YYYY-MM`, public in middleware, `Authorization: Bearer base64url(HMAC-SHA256(TRANSLATE_SSO_SECRET, "abl-translate-usage-v1"))`): each Lark-linked account's usage that month by union_id (minutes, calls, tokens, costs; Soniox figures as last copied). The platform's 员工与权限 page shows it per employee.
 
+Back to the platform: staff signed in with Lark (and admins) see **← ABL AI Core** (`components/AiCoreLink.tsx`, new tab so a recording keeps running) in the desktop status bar and above the phone drawer title; Lark accounts get 账号由 ABL AI Core 管理 in the user menu and on /settings/account, linking to the platform's `/account` (abl-ai-core `docs/workbench-ia-rebrand-spec.md` §6). Email-code visitors and meeting-code guests see neither.
+
 Tests: `scripts/test-accounts.mjs` (HTTP against a server with an empty test database: list, email and Lark sign-in, linking, merging, sharing by email, platform usage, admin role, tokens; 41 checks) `scripts/test-lark-sso.mjs` (Playwright, the platform played on the `/start` response) and `scripts/test-app-sso.mjs` (the mobile app's handoff: code, wrong secret, reuse, errors back to the app, other sites refused, linking; 17 checks).
 
 **Middleware** (`middleware.ts`): All routes require `auth_token` except `/login`, `/admin/login`, `/api/auth/*`, `/api/admin/auth`, `/api/eval` (404 outside preview deployments), shared captions (`/live/*` and `GET /api/live/*`), `/api/cron/*` (checks `CRON_SECRET` itself), `/api/v1/*` (personal API token, checked by the routes), `/api/platform/usage` (HMAC token, checked by the route), `/abl.mjs` (the CLI), `/llms.txt` (the agent guide), `/diagnose` + `/api/ping` (connection check, for people who can't sign in) and `/api/feedback` (the route checks the sender: anonymous only for topic `diagnose`). Admin routes require `admin_token`.
@@ -334,7 +336,7 @@ BLOB_READ_WRITE_TOKEN=...    #   or this, on older stores
 CRON_SECRET=...              # Vercel Cron auth for /api/cron/* (meeting cleanup, Soniox usage copy)
 JWT_SECRET=...               # JWT signing secret
 TRANSLATE_SSO_SECRET=...     # ≥ 32 chars, the same in the ABL platform (abl-ai-core): 用 Lark 登录 for staff
-ABL_PLATFORM_URL=https://ai.americanbestlife.com  # the platform issuing the Lark sign-in tickets (default)
+ABL_PLATFORM_URL=https://ai.americanbestlife.com  # the platform issuing the Lark sign-in tickets (default); also the ← ABL AI Core link (lib/platform.ts, inlined at build by next.config.ts: a change needs a redeploy)
 ADMIN_PASSWORD=...           # Admin login password
 RESEND_API_KEY=...           # Email OTP delivery
 RESEND_FROM_EMAIL=...        # Sender email
@@ -359,3 +361,13 @@ VERCEL_TEAM_ID=...           # Vercel team
 - 判断：会完成的 → TODO；不会完成/长期事实 → long-term；完成或过时 → 移到 DONE；不确定 → long-term
 - TODO 每项一个小节：`## #序号 [日期] 标题 — 状态`（无标记=待办、进行中、暂停）；序号全局递增不复用；超过 5–6 行把细节移到 docs/
 - 同一主题改原条目，不追加重复条目
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
