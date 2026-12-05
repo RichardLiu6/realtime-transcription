@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import Capacitor
+import AuthenticationServices
 
 // The app's web view controller: registers the app's own native plugins,
 // tells the page the real safe area, and keeps the launch image up until the
@@ -12,6 +13,7 @@ class MainViewController: CAPBridgeViewController {
 
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(NativeSttPlugin())
+        bridge?.registerPluginInstance(AppSignInPlugin())
         // Every finished load (first open, reload, login → app): a new
         // document, so the safe area again; the first one lifts the cover
         loadingObservation = webView?.observe(\.isLoading, options: [.new]) { [weak self] webView, _ in
@@ -77,5 +79,51 @@ class MainViewController: CAPBridgeViewController {
             )
         }
         webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+}
+
+// 用 Lark 登录 in the system's sign-in browser (lib/native/larkSignIn.ts):
+// Lark's pages can open the Lark app from there, which the app's web view
+// can't come back from. The sheet shares Safari's cookies (a platform sign-in
+// is remembered) and closes when the page goes to `scheme`://…; that address
+// (a one-time code) goes back to the page, which trades it for the login.
+public class AppSignInPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
+    public let identifier = "AppSignInPlugin"
+    public let jsName = "AppSignIn"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
+    ]
+    private var session: ASWebAuthenticationSession?
+
+    @objc func signIn(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw), url.scheme == "https",
+              let scheme = call.getString("scheme"), !scheme.isEmpty else {
+            call.reject("bad options")
+            return
+        }
+        DispatchQueue.main.async {
+            self.session?.cancel()
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callback, error in
+                self?.session = nil
+                if let callback = callback {
+                    call.resolve(["url": callback.absoluteString])
+                } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                    call.reject("cancelled", "cancelled")
+                } else {
+                    call.reject(error?.localizedDescription ?? "failed", "failed")
+                }
+            }
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = false
+            self.session = session
+            if !session.start() {
+                self.session = nil
+                call.reject("could not start", "failed")
+            }
+        }
+    }
+
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.webView?.window ?? ASPresentationAnchor()
     }
 }

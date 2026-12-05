@@ -22,6 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 用 Lark 登录: the browser comes back here (AppSignInPlugin) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="abltranslate" android:host="sso" />
+            </intent-filter>
+
         </activity>
 
         <!-- Recording with the screen off (NativeSttPlugin) -->
