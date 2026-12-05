@@ -118,18 +118,25 @@ function redis(): { url: string; token: string } | null {
   return url && token ? { url, token } : null;
 }
 
+async function redisCommand(r: { url: string; token: string }, command: string[]): Promise<unknown> {
+  const res = await fetch(r.url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${r.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(command),
+    cache: "no-store",
+  });
+  const data = (await res.json().catch(() => null)) as { result?: unknown; error?: string } | null;
+  if (!res.ok || data?.error) throw new Error(`redis ${res.status}: ${data?.error ?? ""}`);
+  return data?.result ?? null;
+}
+
 const handoffMemory = new Map<string, { value: Handoff; until: number }>();
 
 export async function putHandoff(code: string, value: Handoff): Promise<void> {
   const r = redis();
   if (r) {
-    const res = await fetch(`${r.url}/set/${encodeURIComponent(`sso:handoff:${code}`)}/EX/${HANDOFF_SECONDS}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${r.token}` },
-      body: JSON.stringify(value),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`redis ${res.status}`);
+    // The command as a JSON array (the value isn't put in the URL path)
+    await redisCommand(r, ["SET", `sso:handoff:${code}`, JSON.stringify(value), "EX", String(HANDOFF_SECONDS)]);
     return;
   }
   handoffMemory.set(code, { value, until: Date.now() + HANDOFF_SECONDS * 1000 });
@@ -139,14 +146,8 @@ export async function putHandoff(code: string, value: Handoff): Promise<void> {
 export async function takeHandoff(code: string): Promise<Handoff | null> {
   const r = redis();
   if (r) {
-    const res = await fetch(`${r.url}/getdel/${encodeURIComponent(`sso:handoff:${code}`)}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${r.token}` },
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`redis ${res.status}`);
-    const { result } = (await res.json()) as { result?: string | null };
-    return result ? (JSON.parse(result) as Handoff) : null;
+    const result = await redisCommand(r, ["GETDEL", `sso:handoff:${code}`]);
+    return typeof result === "string" ? (JSON.parse(result) as Handoff) : null;
   }
   const now = Date.now();
   for (const [k, v] of handoffMemory) if (v.until < now) handoffMemory.delete(k);
