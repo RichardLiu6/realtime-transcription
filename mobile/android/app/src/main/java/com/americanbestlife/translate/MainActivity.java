@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // The app's own native plugins, before the bridge starts
         registerPlugin(NativeSttPlugin.class);
+        registerPlugin(AppSignInPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

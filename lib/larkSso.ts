@@ -6,7 +6,7 @@
 //   auth_token；邮箱可有可无（12-03 改：认人靠 ID，不靠邮箱）。平台那边的代码：abl-ai-core
 //   packages/core/src/gateway/sso.ts。
 import { jwtVerify } from "jose";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 export { LARK_SESSION_DAYS } from "@/lib/accounts";
 
 export const SSO_STATE_COOKIE = "sso_state";
@@ -81,4 +81,97 @@ export async function claimTicket(jti: string): Promise<boolean> {
   if (usedMemory.has(jti)) return false;
   usedMemory.set(jti, now);
   return true;
+}
+
+// --- The mobile app (owner's call 2026-12-04) ---
+// In the app, Lark's pages run in the system's sign-in browser (iOS
+// ASWebAuthenticationSession, Android's browser), not in the app's web view:
+// Lark wants to open the Lark app, and a web view can't come back from that.
+// That browser's cookies aren't the app's, so the callback doesn't sign in
+// there: it keeps the checked ticket under a one-time code (2 minutes) and
+// sends the browser to APP_SCHEME://sso?code=…; the app's page then trades
+// the code at /api/auth/sso/handoff, and the login cookie lands in the app.
+// The page made a secret (verifier) and gave /start only its SHA-256
+// (`?app=<challenge>`): another app catching the code can't use it.
+export const APP_SCHEME = "abltranslate";
+export const SSO_APP_COOKIE = "sso_app";
+const HANDOFF_SECONDS = 120;
+
+export interface Handoff {
+  unionId: string;
+  name: string;
+  email: string | null;
+  link: boolean;
+  challenge: string;
+}
+
+export const validChallenge = (c: string | null): c is string => !!c && /^[A-Za-z0-9_-]{43}$/.test(c);
+
+export async function challengeOf(verifier: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return Buffer.from(digest).toString("base64url");
+}
+
+function redis(): { url: string; token: string } | null {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  return url && token ? { url, token } : null;
+}
+
+const handoffMemory = new Map<string, { value: Handoff; until: number }>();
+
+export async function putHandoff(code: string, value: Handoff): Promise<void> {
+  const r = redis();
+  if (r) {
+    const res = await fetch(`${r.url}/set/${encodeURIComponent(`sso:handoff:${code}`)}/EX/${HANDOFF_SECONDS}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${r.token}` },
+      body: JSON.stringify(value),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`redis ${res.status}`);
+    return;
+  }
+  handoffMemory.set(code, { value, until: Date.now() + HANDOFF_SECONDS * 1000 });
+}
+
+// Read and delete in one step: a code works once
+export async function takeHandoff(code: string): Promise<Handoff | null> {
+  const r = redis();
+  if (r) {
+    const res = await fetch(`${r.url}/getdel/${encodeURIComponent(`sso:handoff:${code}`)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${r.token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`redis ${res.status}`);
+    const { result } = (await res.json()) as { result?: string | null };
+    return result ? (JSON.parse(result) as Handoff) : null;
+  }
+  const now = Date.now();
+  for (const [k, v] of handoffMemory) if (v.until < now) handoffMemory.delete(k);
+  const hit = handoffMemory.get(code);
+  handoffMemory.delete(code);
+  return hit ? hit.value : null;
+}
+
+// The last page in the sign-in browser: to the app (the system sheet closes
+// on it). A page, not a bare redirect, so a browser that won't follow a
+// redirect into an app still has a button.
+export function backToAppPage(params: Record<string, string>): NextResponse {
+  const url = `${APP_SCHEME}://sso?${new URLSearchParams(params)}`;
+  const esc = url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ABL Translate</title>
+<style>body{font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;color:#111827;text-align:center;padding:16px}
+a{display:inline-block;margin-top:16px;padding:10px 18px;border-radius:8px;background:#111827;color:#fff;text-decoration:none;font-size:16px}</style></head>
+<body><div><p>正在返回 App… / Returning to the app…</p><a href="${esc}">打开 ABL Translate / Open the app</a></div>
+<script>location.replace(${JSON.stringify(url)})</script></body></html>`;
+  return new NextResponse(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
 }

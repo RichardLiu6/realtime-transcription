@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Loader2, Mail, KeyRound, Shield, Users, LogIn } from "lucide-react";
 import { useT, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { appLarkSignIn } from "@/lib/native/larkSignIn";
 
 // Server error codes (/api/auth/*) → message in the interface language
 const AUTH_CODES = [
@@ -186,7 +187,10 @@ export default function LoginPage() {
               {larkAvailable && (
                 <>
                   <Button
-                    onClick={() => (window.location.href = "/api/auth/sso/start")}
+                    onClick={async () => {
+                      // The app: Lark in the system sign-in browser (lib/native/larkSignIn.ts)
+                      if (!(await appLarkSignIn())) window.location.href = "/api/auth/sso/start";
+                    }}
                     className="w-full"
                     data-lark-login
                   >

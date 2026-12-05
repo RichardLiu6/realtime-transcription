@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Mail, Trash2, UserRound } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useT, type TranslationKey } from "@/lib/i18n";
+import { appLarkSignIn, appSignInAvailable } from "@/lib/native/larkSignIn";
 
 interface AccountView {
   name: string;
@@ -194,7 +195,17 @@ export default function AccountPage() {
             {state.larkAvailable && !hasLark && (
               <>
                 <h2 className="mt-6 text-sm font-semibold text-gray-800">{t("acct_add_lark")}</h2>
-                <a href="/api/auth/sso/start?link=1" className={`${button} mt-2 inline-flex items-center`} data-account-link-lark>
+                <a
+                  href="/api/auth/sso/start?link=1"
+                  onClick={async (e) => {
+                    // The app: Lark in the system sign-in browser (lib/native/larkSignIn.ts)
+                    if (!appSignInAvailable()) return;
+                    e.preventDefault();
+                    await appLarkSignIn(true);
+                  }}
+                  className={`${button} mt-2 inline-flex items-center`}
+                  data-account-link-lark
+                >
                   {t("acct_add_lark")}
                 </a>
               </>
