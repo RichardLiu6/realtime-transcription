@@ -44,4 +44,4 @@
 - 平台：abl-ai-core 分支 `translate-accounts`（005f3cc）：票里邮箱可选；员工与权限页显示每人翻译用量
 - 已上线（12-03 早些）：两边 SSO 代码、同一 `TRANSLATE_SSO_SECRET`、TestFlight 202612031757（allowNavigation）
 - 上线后：Richard 在后台把自己账号设为管理员；真人 Lark 登录验证；看平台员工页用量
-- 12-04 App 里 Lark 登录掉离线页 + 平台页被状态栏挡（Lark 想唤起 Lark App，WebView 回不来）→ 改成系统登录面板 + 一次性交接码（插件 AppSignIn，`/api/auth/sso/handoff`，`scripts/test-app-sso.mjs`）；待新 TestFlight 真机验证、Android APK 待测
+- 12-04 App 里 Lark 登录掉离线页 + 平台页被状态栏挡（Lark 想唤起 Lark App，WebView 回不来）→ 改成系统登录面板 + 一次性交接码（插件 AppSignIn，`/api/auth/sso/handoff`，`scripts/test-app-sso.mjs`）；已传 TestFlight 202612041741（2026-12-04），待真机验证；Android APK 待测
