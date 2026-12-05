@@ -424,6 +424,7 @@ export default function PhoneChrome(props: PhoneChromeProps) {
         canSave={props.save.available}
         current={props.save.meetingId && (hasEntries || busy) ? { id: props.save.meetingId, summary } : null}
         userName={user?.name ?? ""}
+        aiCore={!!user && (!!user.lark || user.role === "admin")}
         onNewMeeting={() => {
           close();
           props.onNewMeeting();
@@ -529,7 +530,7 @@ function Switch({ on, danger }: { on: boolean; danger?: boolean }) {
 }
 
 function useUser() {
-  const [user, setUser] = useState<{ name: string; email: string; role: string } | null>(null);
+  const [user, setUser] = useState<{ name: string; email: string; role: string; lark?: boolean } | null>(null);
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => r.json())

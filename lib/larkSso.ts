@@ -7,6 +7,7 @@
 //   packages/core/src/gateway/sso.ts。
 import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
+import { PLATFORM_URL } from "@/lib/platform";
 export { LARK_SESSION_DAYS } from "@/lib/accounts";
 
 export const SSO_STATE_COOKIE = "sso_state";
@@ -20,7 +21,7 @@ export function ssoSecret(): string | null {
 }
 
 export function platformUrl(): string {
-  return (process.env.ABL_PLATFORM_URL || "https://ai.americanbestlife.com").replace(/\/+$/, "");
+  return PLATFORM_URL;
 }
 
 // This site's public origin as the browser sees it (the callback must match

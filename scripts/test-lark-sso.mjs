@@ -115,6 +115,17 @@ const browser = await chromium.launch();
   expect(auth?.httpOnly && days > 6.9 && days < 7.1, `auth_token httpOnly, 7 days (${days.toFixed(2)})`);
   expect(!cookies.some((c) => c.name === "sso_state" && c.value), "state cookie cleared");
 
+  // Back to the platform: ← ABL AI Core in the bar, and the account page says
+  // the account is managed there (workbench-ia-rebrand-spec §6)
+  const back = page.locator("[data-aicore-link]:visible").first();
+  await back.waitFor({ timeout: 15000 }).catch(() => {});
+  expect((await back.getAttribute("href").catch(() => null)) === PLATFORM && (await back.getAttribute("target")) === "_blank", `← ABL AI Core links to the platform in a new tab (${await back.getAttribute("href").catch(() => null)})`);
+  await page.goto(base + "/settings/account");
+  const managed = page.locator("[data-aicore-managed]");
+  await managed.waitFor({ timeout: 15000 }).catch(() => {});
+  expect((await managed.textContent().catch(() => ""))?.includes("账号由 ABL AI Core 管理"), "account page: 账号由 ABL AI Core 管理");
+  expect((await page.locator("[data-aicore-account-link]").getAttribute("href").catch(() => null)) === `${PLATFORM}/account`, "account page links to the platform's /account");
+
   // 2. The same ticket again (a leaked URL): refused
   const replay = await context.newPage();
   await context.clearCookies();
