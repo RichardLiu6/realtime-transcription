@@ -102,6 +102,21 @@ async function browser({ challenge, unionId, link = false, badTicket = false }) 
   expect(reuse.status === 400 && !cookieOf(reuse.res, "auth_token"), "a used code doesn't work twice");
 }
 
+// 1b. Only this site's own page may trade a code
+{
+  const { verifier, challenge } = await pair();
+  const { params } = await browser({ challenge, unionId: `on_app_x_${run}` });
+  const body = JSON.stringify({ code: params.get("code"), verifier });
+  const cross = await fetch(`${base}/api/auth/sso/handoff`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+    body,
+  });
+  expect(cross.status === 403, "another site's page can't trade a code");
+  const plain = await fetch(`${base}/api/auth/sso/handoff`, { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+  expect(plain.status === 403, "a form-style (text/plain) post is refused");
+}
+
 // 2. A failed ticket goes back to the app with the reason
 {
   const { challenge } = await pair();

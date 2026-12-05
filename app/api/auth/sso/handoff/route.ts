@@ -1,13 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
 import { AccountError, larkSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
-import { challengeOf, takeHandoff } from "@/lib/larkSso";
+import { challengeOf, publicOrigin, takeHandoff } from "@/lib/larkSso";
 
 // The mobile app, back from Lark in the system sign-in browser: trade the
 // one-time code (and the secret whose hash started it) for the login cookie
 // in the app's own web view — or, started from the account page, add Lark to
 // the account signed in here. Answers where the page goes next.
 export async function POST(req: NextRequest) {
+  // Only this site's own page (the app's web view) may trade a code: it sets
+  // a login cookie, or links a Lark login to the account signed in here
+  const origin = req.headers.get("origin");
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (
+    !req.headers.get("content-type")?.toLowerCase().startsWith("application/json") ||
+    (origin && origin !== publicOrigin(req)) ||
+    (fetchSite && fetchSite !== "same-origin")
+  ) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
   const body = (await req.json().catch(() => null)) as { code?: unknown; verifier?: unknown } | null;
   const code = typeof body?.code === "string" ? body.code : "";
   const verifier = typeof body?.verifier === "string" ? body.verifier : "";
