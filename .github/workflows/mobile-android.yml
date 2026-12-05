@@ -28,11 +28,19 @@ jobs:
         run: |
           npm ci
           npx cap sync android
+      - name: Version
+        id: version
+        run: |
+          v=$(grep -m1 -oE 'versionName "[0-9.]+"' mobile/android/app/build.gradle | grep -oE '[0-9.]+')
+          echo "name=$v" >> "$GITHUB_OUTPUT"
+          echo "APK version $v (build ${{ github.run_number }})" >> "$GITHUB_STEP_SUMMARY"
       - name: Build APK
         working-directory: mobile/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: abl-translate-android
+          name: abl-translate-android-${{ steps.version.outputs.name }}-${{ github.run_number }}
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
