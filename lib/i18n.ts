@@ -608,6 +608,14 @@ const en = {
   "acct_err_lark_taken": "This account already has a Lark account linked.",
   "acct_err_signed_out": "Sign in first.",
   "acct_err_generic": "That didn't work. Please try again.",
+  "acct_merge_title": "This sign-in already has an account of its own",
+  "acct_merge_holds": "{meetings} meetings · {packs} term packs · {tokens} API tokens",
+  "acct_merge_explain": "Merge it into this account? Its meetings, usage, term packs and API tokens move here, you can sign in with either one, and the other account is removed.",
+  "acct_merge_admin": "It is an admin account: this account becomes an admin too.",
+  "acct_merge_confirm": "Merge into this account",
+  "acct_merge_cancel": "Cancel",
+  "acct_merge_cancelled": "Not linked. The other account stays as it was.",
+  "acct_err_merge_expired": "That took too long. Please add it again.",
   "acct_none": "Guests and the admin password sign-in have no account.",
 };
 
@@ -1194,6 +1202,14 @@ const zh: Record<TranslationKey, string> = {
   "acct_err_lark_taken": "这个账号已经绑定了一个 Lark。",
   "acct_err_signed_out": "请先登录。",
   "acct_err_generic": "没成功，请重试。",
+  "acct_merge_title": "这个登录方式已经有自己的账号",
+  "acct_merge_holds": "{meetings} 场会议 · {packs} 个术语包 · {tokens} 个 API 令牌",
+  "acct_merge_explain": "合并到当前账号吗？它的会议、用量、术语包和 API 令牌会搬到这里，之后两种方式登录都是这个账号，原来那个账号会删除。",
+  "acct_merge_admin": "它是管理员账号：合并后当前账号也是管理员。",
+  "acct_merge_confirm": "合并到当前账号",
+  "acct_merge_cancel": "取消",
+  "acct_merge_cancelled": "没有绑定，那个账号保持原样。",
+  "acct_err_merge_expired": "等得太久了，请重新绑定一次。",
   "acct_none": "访客和管理员密码登录没有账号。",
 };
 
@@ -1778,6 +1794,14 @@ const es: Record<TranslationKey, string> = {
   "acct_err_lark_taken": "Esta cuenta ya tiene una cuenta de Lark vinculada.",
   "acct_err_signed_out": "Inicia sesión primero.",
   "acct_err_generic": "No funcionó. Inténtalo de nuevo.",
+  "acct_merge_title": "Este inicio de sesión ya tiene su propia cuenta",
+  "acct_merge_holds": "{meetings} reuniones · {packs} paquetes de términos · {tokens} tokens de API",
+  "acct_merge_explain": "¿Unirla a esta cuenta? Sus reuniones, uso, paquetes de términos y tokens de API pasan aquí, podrás entrar con cualquiera de los dos y la otra cuenta se elimina.",
+  "acct_merge_admin": "Es una cuenta de administrador: esta cuenta también pasa a serlo.",
+  "acct_merge_confirm": "Unir a esta cuenta",
+  "acct_merge_cancel": "Cancelar",
+  "acct_merge_cancelled": "No se vinculó. La otra cuenta queda como estaba.",
+  "acct_err_merge_expired": "Pasó demasiado tiempo. Vuelve a agregarlo.",
   "acct_none": "Los invitados y el acceso con contraseña de administrador no tienen cuenta.",
 };
 
@@ -2362,6 +2386,14 @@ const vi: Record<TranslationKey, string> = {
   "acct_err_lark_taken": "Tài khoản này đã liên kết một Lark.",
   "acct_err_signed_out": "Hãy đăng nhập trước.",
   "acct_err_generic": "Không thành công. Vui lòng thử lại.",
+  "acct_merge_title": "Cách đăng nhập này đã có tài khoản riêng",
+  "acct_merge_holds": "{meetings} cuộc họp · {packs} gói thuật ngữ · {tokens} mã API",
+  "acct_merge_explain": "Gộp vào tài khoản này? Cuộc họp, mức sử dụng, gói thuật ngữ và mã API của nó sẽ chuyển sang đây, bạn đăng nhập bằng cách nào cũng được, và tài khoản kia bị xóa.",
+  "acct_merge_admin": "Đó là tài khoản quản trị: tài khoản này cũng sẽ thành quản trị.",
+  "acct_merge_confirm": "Gộp vào tài khoản này",
+  "acct_merge_cancel": "Hủy",
+  "acct_merge_cancelled": "Chưa liên kết. Tài khoản kia giữ nguyên.",
+  "acct_err_merge_expired": "Đã quá lâu. Vui lòng thêm lại.",
   "acct_none": "Khách và đăng nhập bằng mật khẩu quản trị không có tài khoản.",
 };
 

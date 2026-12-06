@@ -173,6 +173,11 @@ CREATE TABLE IF NOT EXISTS account_logins (
   PRIMARY KEY (kind, value)
 );
 CREATE INDEX IF NOT EXISTS account_logins_account ON account_logins (account_id);
+-- Site settings set in the admin page (key → value)
+CREATE TABLE IF NOT EXISTS app_settings (
+  key text PRIMARY KEY,
+  value text NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sync_state (
   key text PRIMARY KEY,
   synced_to timestamptz NOT NULL

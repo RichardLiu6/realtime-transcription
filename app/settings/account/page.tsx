@@ -1,12 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Info, Mail, Trash2, UserRound } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useT, type TranslationKey } from "@/lib/i18n";
 import { appLarkSignIn, appSignInAvailable } from "@/lib/native/larkSignIn";
 import { PLATFORM_ACCOUNT_URL } from "@/lib/platform";
+
+// Another account the user's new sign-in belongs to (GET /api/account/merge)
+interface MergeSummary {
+  name: string;
+  emails: string[];
+  lark: boolean;
+  meetings: number;
+  termPacks: number;
+  apiTokens: number;
+  admin: boolean;
+}
 
 interface AccountView {
   name: string;
@@ -26,12 +37,15 @@ export default function AccountPage() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // A proven sign-in that has its own account: shown, merged only on yes
+  const [merge, setMerge] = useState<{ token: string; summary: MergeSummary } | null>(null);
 
   // Back from linking Lark (/api/auth/sso/callback): ?linked=lark / ?error=…,
   // read once the account has loaded
   const [returned] = useState(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search)
   );
+  const returnHandled = useRef(false);
   const errorText = useCallback(
     (code?: string) => {
       const key = code ? (`acct_err_${code}` as TranslationKey) : null;
@@ -46,19 +60,34 @@ export default function AccountPage() {
     [t]
   );
 
+  const askMerge = useCallback(
+    async (token: string) => {
+      const r = await fetch(`/api/account/merge?token=${encodeURIComponent(token)}`, { cache: "no-store" }).catch(() => null);
+      const d = await r?.json().catch(() => ({}));
+      if (!r?.ok) return setMessage({ ok: false, text: errorText(d?.code ?? "merge_expired") });
+      setMessage(null);
+      setMerge({ token, summary: d.summary });
+    },
+    [errorText]
+  );
+
   const load = useCallback(() => {
     fetch("/api/account", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         setState({ account: d.account ?? null, larkAvailable: !!d.larkAvailable });
-        if (returned?.size) {
-          if (returned.get("linked")) setMessage({ ok: true, text: t(returned.get("merged") ? "acct_merged" : "acct_linked") });
+        // The page's URL parameters are read once (a reload after a merge or a
+        // link must not show them again)
+        if (returned?.size && !returnHandled.current) {
+          returnHandled.current = true;
+          if (returned.get("merge")) void askMerge(returned.get("merge")!);
+          else if (returned.get("linked")) setMessage({ ok: true, text: t(returned.get("merged") ? "acct_merged" : "acct_linked") });
           else if (returned.get("error")) setMessage({ ok: false, text: errorText(returned.get("error") ?? undefined) });
           window.history.replaceState(null, "", "/settings/account");
         }
       })
       .catch(() => setState({ account: null, larkAvailable: false }));
-  }, [returned, t, errorText]);
+  }, [returned, t, errorText, askMerge]);
   useEffect(load, [load]);
   useEffect(() => {
     document.title = t("acct_title");
@@ -89,10 +118,27 @@ export default function AccountPage() {
     setBusy(false);
     const d = await r?.json().catch(() => ({}));
     if (!r?.ok) return setMessage({ ok: false, text: errorText(d?.code) });
-    setMessage({ ok: true, text: t(d.merged ? "acct_merged" : "acct_linked") });
     setChallenge(null);
     setCode("");
     setEmail("");
+    if (d.mergeToken) return askMerge(d.mergeToken);
+    setMessage({ ok: true, text: t(d.merged ? "acct_merged" : "acct_linked") });
+    load();
+  };
+
+  const doMerge = async () => {
+    if (!merge) return;
+    setBusy(true);
+    const r = await fetch("/api/account/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: merge.token }),
+    }).catch(() => null);
+    setBusy(false);
+    const d = await r?.json().catch(() => ({}));
+    setMerge(null);
+    if (!r?.ok) return setMessage({ ok: false, text: errorText(d?.code) });
+    setMessage({ ok: true, text: t(d.merged ? "acct_merged" : "acct_linked") });
     load();
   };
 
@@ -151,6 +197,41 @@ export default function AccountPage() {
           <p className="mt-6 text-sm text-gray-700">{t("acct_none")}</p>
         ) : (
           <>
+            {merge && (
+              <section className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-gray-900" data-account-merge>
+                <h2 className="font-semibold">{t("acct_merge_title")}</h2>
+                <p className="mt-1">
+                  <span className="font-medium">{merge.summary.name || merge.summary.emails[0]}</span>
+                  {merge.summary.emails.length > 0 && <span className="ml-2 text-gray-700">{merge.summary.emails.join(" · ")}</span>}
+                  {merge.summary.lark && <span className="ml-2 rounded bg-blue-50 px-1 text-xs text-blue-700">Lark</span>}
+                </p>
+                <p className="mt-1 text-gray-800" data-account-merge-holds>
+                  {t("acct_merge_holds", {
+                    meetings: String(merge.summary.meetings),
+                    packs: String(merge.summary.termPacks),
+                    tokens: String(merge.summary.apiTokens),
+                  })}
+                </p>
+                {merge.summary.admin && <p className="mt-1 text-gray-800">{t("acct_merge_admin")}</p>}
+                <p className="mt-2 leading-relaxed text-gray-800">{t("acct_merge_explain")}</p>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={doMerge} disabled={busy} className={button} data-account-merge-confirm>
+                    {t("acct_merge_confirm")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMerge(null);
+                      setMessage({ ok: true, text: t("acct_merge_cancelled") });
+                    }}
+                    className="h-9 rounded-md border border-input px-3 text-sm hover:bg-muted"
+                    data-account-merge-cancel
+                  >
+                    {t("acct_merge_cancel")}
+                  </button>
+                </div>
+              </section>
+            )}
             <h2 className="mt-6 text-sm font-semibold text-gray-800">{t("acct_methods")}</h2>
             <ul className="mt-2 divide-y divide-border rounded-md border border-border" data-account-logins>
               {account.logins.map((l) => (

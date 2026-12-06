@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { signToken, verifyToken } from "@/lib/auth";
-import { getAccount, sessionAccountId } from "@/lib/accounts";
+import { getAccount, passwordAccount, sessionAccountId, setSession } from "@/lib/accounts";
 
 // Admin page access: an account with the admin role (checked against the
 // database, so taking the role away works within a day), or the password
-// (kept as a way in when sign-in is broken; owner's call 2026-12-03)
+// (kept as a way in when sign-in is broken; owner's call 2026-12-03). The
+// password enters the owner's own account (chosen in the admin page, else
+// the only admin account; owner's call 2026-12-05), or — none, or the
+// database down — the old data-less "admin" session.
 async function adminCookie(response: NextResponse) {
   const adminToken = await signToken({ isAdmin: true }, "24h");
   response.cookies.set("admin_token", adminToken, {
@@ -46,20 +49,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const adminToken = await signToken({ isAdmin: true }, "24h");
-    const authToken = await signToken(
-      { email: "admin", name: "admin", role: "admin" },
-      "24h"
-    );
-
     const response = NextResponse.json({ success: true });
-    response.cookies.set("admin_token", adminToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24, // 24 hours
-      path: "/",
+    await adminCookie(response);
+    const owner = await passwordAccount().catch((error) => {
+      console.error("[admin] password account unreadable; signing in as admin:", error);
+      return null;
     });
+    if (owner) {
+      await setSession(response, owner, "password");
+      return response;
+    }
+    const authToken = await signToken({ email: "admin", name: "admin", role: "admin" }, "24h");
     response.cookies.set("auth_token", authToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",

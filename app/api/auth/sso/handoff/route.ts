@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { AccountError, larkSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
+import { AccountError, larkSignIn, linkLogin, pendingMerge, sessionAccountId, setSession } from "@/lib/accounts";
 import { challengeOf, publicOrigin, takeHandoff } from "@/lib/larkSso";
 
 // The mobile app, back from Lark in the system sign-in browser: trade the
@@ -45,7 +45,9 @@ export async function POST(req: NextRequest) {
     const id = sessionAccountId(session);
     if (!id || session?.role === "guest" || id === "guest" || id === "admin") return fail("signed_out");
     try {
-      const { merged } = await linkLogin(id, "lark", h.unionId);
+      const { merged, pendingFrom } = await linkLogin(id, "lark", h.unionId);
+      // Another account has this Lark: the account page asks first
+      if (pendingFrom) return json(`/settings/account?merge=${await pendingMerge(id, "lark", h.unionId)}`);
       console.log(`[sso] lark linked in the app${merged ? " (merged an account)" : ""}`);
       return json(`/settings/account?linked=lark${merged ? "&merged=1" : ""}`);
     } catch (error) {

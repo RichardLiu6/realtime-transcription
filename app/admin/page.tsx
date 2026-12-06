@@ -134,6 +134,8 @@ function subscribeHash(onChange: () => void) {
 
 export default function AdminPage() {
   const [users, setUsers] = useState<User[]>([]);
+  // The account the admin password signs in to (lib/accounts.ts passwordAccount)
+  const [passwordAccountId, setPasswordAccountId] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
@@ -179,7 +181,10 @@ export default function AdminPage() {
     try {
       const res = await fetch("/api/admin/users");
       const data = await res.json();
-      if (res.ok) setUsers(data.users);
+      if (res.ok) {
+        setUsers(data.users);
+        setPasswordAccountId(data.passwordAccount ?? null);
+      }
     } catch {
       setError("获取用户列表失败");
     }
@@ -458,7 +463,7 @@ export default function AdminPage() {
           <AdminSection
             title="用户"
             count={users.length}
-            info="每人一个账号，可以有多种登录方式：名单里的邮箱用验证码登录（外部人员，在这里添加）；Lark 员工经公司平台登录，谁能用由平台的 translate.use 决定，第一次登录自动出现在这里。用户可在「账号与登录方式」里自己绑定邮箱或 Lark，同一人的数据会合并。管理员：可进后台（用自己的账号）。AI 术语：允许用 AI 生成术语（默认关闭）。下拉框：翻译模型。移出名单：不能再用邮箱验证码登录，会议和用量保留。"
+            info="每人一个账号，可以有多种登录方式：名单里的邮箱用验证码登录（外部人员，在这里添加）；Lark 员工经公司平台登录，谁能用由平台的 translate.use 决定，第一次登录自动出现在这里。用户可在「账号与登录方式」里自己绑定邮箱或 Lark，同一人的数据会合并。管理员：可进后台（用自己的账号）。密码登录：用管理员密码登录时进的就是这个账号（只有一个管理员时默认是他）。AI 术语：允许用 AI 生成术语（默认关闭）。下拉框：翻译模型。移出名单：不能再用邮箱验证码登录，会议和用量保留。"
             data-admin-users
             actions={
               <div className="flex items-center gap-1" onKeyDown={handleKeyDown}>
@@ -508,6 +513,29 @@ export default function AdminPage() {
                       />
                       管理员
                     </label>
+                    {user.role === "admin" && (
+                      <label className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title="用管理员密码登录时，进的就是这个账号（它的会议和设置）">
+                        <input
+                          type="radio"
+                          name="password-account"
+                          checked={passwordAccountId === user.id}
+                          onChange={async () => {
+                            const res = await fetch("/api/admin/users", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ passwordAccount: user.id }),
+                            }).catch(() => null);
+                            const data = await res?.json().catch(() => ({}));
+                            if (!res?.ok) return setError(data?.error || "设置失败");
+                            setPasswordAccountId(user.id);
+                            setSuccess(`管理员密码登录进：${user.name || user.emails[0]}`);
+                          }}
+                          className="size-3.5 accent-foreground"
+                          data-admin-password-account
+                        />
+                        密码登录
+                      </label>
+                    )}
                     <label
                       className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
                       title="允许该用户用 AI 生成术语（默认关闭）"
