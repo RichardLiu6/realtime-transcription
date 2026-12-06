@@ -34,6 +34,20 @@ export type TranslationModel = (typeof MODEL_POOL)[number]["id"];
 
 export const SUPPORTED_MODELS: readonly string[] = MODEL_POOL.map((m) => m.id);
 
+// List price per million tokens, input + output (null = the default model)
+function listPrice(model: string | null): number {
+  const m = MODEL_POOL.find((x) => x.id === (model ?? OPENROUTER_DEFAULT_MODEL));
+  if (!m) return Infinity;
+  const [input, output] = m.price.split("/").map((p) => parseFloat(p.replace(/[^\d.]/g, "")));
+  return (input || 0) + (output || 0);
+}
+
+// Two accounts merged (lib/accounts.ts): the cheaper of their models — users
+// don't choose models, the admin does (owner's call 2026-12-05)
+export function cheaperModel(a: string | null, b: string | null): string | null {
+  return listPrice(b) < listPrice(a) ? b : a;
+}
+
 // Seed 2.0 Mini: fastest and steadiest in the /api/eval run (median 0.75 s,
 // max 1.0 s over 20 calls), keeps unfinished sentences unfinished, not
 // served from Alibaba's shared, rate-limited pool

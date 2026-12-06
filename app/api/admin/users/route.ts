@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SUPPORTED_MODELS } from "@/lib/edge-config";
-import { AccountError, addListedEmail, emailsOf, larkIdOf, listAccounts, updateAccount, type Account } from "@/lib/accounts";
+import {
+  AccountError,
+  addListedEmail,
+  emailsOf,
+  getAccount,
+  larkIdOf,
+  listAccounts,
+  passwordAccount,
+  setPasswordAccount,
+  updateAccount,
+  type Account,
+} from "@/lib/accounts";
 
 // Accounts (lib/accounts.ts): everyone who can sign in — people on this
 // site's list (email code) and staff who signed in through Lark
@@ -25,7 +36,9 @@ export async function GET() {
     const accounts = await listAccounts();
     // On the list or signed in with Lark; a removed email-only account is gone
     const users = accounts.filter((a) => a.listed || larkIdOf(a) || a.role === "admin").map(view);
-    return NextResponse.json({ users });
+    // The account the admin password signs in to (lib/accounts.ts)
+    const pw = await passwordAccount().catch(() => null);
+    return NextResponse.json({ users, passwordAccount: pw?.id ?? null });
   } catch (err) {
     console.error("List users error:", err);
     return NextResponse.json({ error: "获取用户列表失败" }, { status: 500 });
@@ -50,10 +63,18 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// PATCH {id, model?, aiTerms?, role?, name?}: only the fields sent
+// PATCH {id, model?, aiTerms?, role?, name?}: only the fields sent.
+// PATCH {passwordAccount: id}: the admin password signs in to that account
+// (an admin account)
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
+    if (typeof body.passwordAccount === "string") {
+      const a = await getAccount(body.passwordAccount);
+      if (a?.role !== "admin") return NextResponse.json({ error: "只能选管理员账号" }, { status: 400 });
+      await setPasswordAccount(a.id);
+      return NextResponse.json({ success: true, passwordAccount: a.id });
+    }
     const { id, model } = body;
     if (!id || typeof id !== "string") return NextResponse.json({ error: "请指定用户" }, { status: 400 });
     if (model && !(SUPPORTED_MODELS as readonly string[]).includes(model)) {

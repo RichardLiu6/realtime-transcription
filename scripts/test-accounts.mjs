@@ -3,7 +3,7 @@
 // email, the usage endpoint for the ABL platform, the admin role, API tokens.
 // Plain HTTP against a running server with its own (throwaway) database:
 //
-//   JWT_SECRET=… TRANSLATE_SSO_SECRET=… node scripts/test-accounts.mjs http://localhost:3002
+//   JWT_SECRET=… TRANSLATE_SSO_SECRET=… ADMIN_PASSWORD=… node scripts/test-accounts.mjs http://localhost:3002
 //
 // The server needs DATABASE_URL (an empty test database — this writes to it).
 // Sign-in codes are not mailed: the test signs the code's challenge itself
@@ -187,12 +187,33 @@ const X = await larkLogin({ unionId: `on_x_${run}`, name: "徐 Lark" });
   const Y = await larkLogin({ unionId: `on_b_${run}`, name: "Bob Lark" });
   await call("/api/usage", { cookie: Y.cookie, method: "POST", body: { type: "stt", seconds: 60 } });
   const yUid = JSON.parse(Buffer.from(Y.cookie.split("=")[1].split(".")[1], "base64url")).uid;
+  // Bob's email account has a cheaper model than the Lark one (default):
+  // the merged account keeps the cheaper
+  await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { id: B, model: "qwen/qwen3.7-flash" } });
   const link = await call("/api/auth/verify-code", { cookie: Y.cookie, method: "POST", body: { code: "123456", challengeToken: await challenge(B, { linkTo: yUid }) } });
-  expect(link.status === 200 && link.json.merged === true, `linking Bob's email merges his old account (${JSON.stringify(link.json)})`);
+  const mergeToken = link.json?.mergeToken;
+  expect(link.status === 200 && !!mergeToken && link.json.merged === undefined, `email of another account: not merged yet, asks first (${JSON.stringify(link.json)})`);
+  expect((await call("/api/admin/users", { cookie: adminCookie })).json.users.some((u) => u.id === B), "…Bob's email account is still there");
+  const peek = await call(`/api/account/merge?token=${mergeToken}`, { cookie: Y.cookie });
+  expect(
+    peek.status === 200 && peek.json.summary.meetings === 1 && peek.json.summary.apiTokens === 1 && peek.json.summary.emails.includes(B),
+    `the page shows what that account holds (${JSON.stringify(peek.json)})`
+  );
+  const other = await call(`/api/account/merge?token=${mergeToken}`, { cookie: X.cookie });
+  expect(other.status === 404, "another account can't see it");
+  const otherYes = await call("/api/account/merge", { cookie: X.cookie, method: "POST", body: { token: mergeToken } });
+  expect(otherYes.status === 404, "…or merge with it");
+  const cross = await call("/api/account/merge", { cookie: Y.cookie, method: "POST", body: { token: mergeToken }, headers: { Origin: "https://evil.example" } });
+  expect(cross.status === 403, "another site's page can't confirm a merge");
+  const yes = await call("/api/account/merge", { cookie: Y.cookie, method: "POST", body: { token: mergeToken } });
+  expect(yes.status === 200 && yes.json.merged === true, `confirmed: Bob's old account merged (${JSON.stringify(yes.json)})`);
+  const again = await call("/api/account/merge", { cookie: Y.cookie, method: "POST", body: { token: mergeToken } });
+  expect(again.status === 404, "a merge token works once");
   expect((await myMeetings(Y.cookie)).some((m) => m.id === bobMeeting), "Bob's old meeting is in the Lark account");
   const users = (await call("/api/admin/users", { cookie: adminCookie })).json.users;
   const yRow = users.find((u) => u.id === yUid);
   expect(!users.some((u) => u.id === B) && yRow?.listed && yRow?.lark && yRow?.emails.includes(B), "admin: one row for Bob (Lark + email, on the list)");
+  expect(yRow?.model === "qwen/qwen3.7-flash", `merged account keeps the cheaper model (${yRow?.model})`);
   const viaEmail = await emailLogin(B);
   expect(JSON.parse(Buffer.from(viaEmail.cookie.split("=")[1].split(".")[1], "base64url")).uid === yUid, "signing in with Bob's email code now opens the same account");
   const api = await call("/api/v1/meetings", { headers: { Authorization: `Bearer ${tok.json.token}` } });
@@ -235,6 +256,22 @@ const X = await larkLogin({ unionId: `on_x_${run}`, name: "徐 Lark" });
   expect((await me(viaLark.cookie))?.email === D, "then Lark sign-in opens Dora's account");
 }
 
+// 7b. Linking a Lark that has an account of its own: asks, then merges
+{
+  const E = `erin.${run}@example.com`;
+  await call("/api/admin/users", { cookie: adminCookie, method: "POST", body: { email: E, name: "Erin" } });
+  const e = await emailLogin(E);
+  const own = await larkLogin({ unionId: `on_e_${run}`, name: "Erin Lark" });
+  const larkMeeting = await newMeeting(own.cookie, "Erin 用 Lark 录的会");
+  const linked = await larkLogin({ unionId: `on_e_${run}`, name: "Erin Lark", cookie: e.cookie, link: true });
+  const token = new URL(linked.location, base).searchParams.get("merge");
+  expect(!!token, `Lark of another account: back to the account page to ask (${linked.location})`);
+  const peek = await call(`/api/account/merge?token=${token}`, { cookie: e.cookie });
+  expect(peek.json?.summary?.lark === true && peek.json.summary.meetings === 1, "…showing that account (Lark, 1 meeting)");
+  const yes = await call("/api/account/merge", { cookie: e.cookie, method: "POST", body: { token } });
+  expect(yes.json?.merged === true && (await myMeetings(e.cookie)).some((m) => m.id === larkMeeting), "confirmed: the Lark account's meeting is now Erin's");
+}
+
 // 8. Admin role on an account
 {
   const no = await call("/api/admin/auth", { cookie: globalThis.bob.cookie, method: "POST", body: { useAccount: true } });
@@ -246,6 +283,28 @@ const X = await larkLogin({ unionId: `on_x_${run}`, name: "徐 Lark" });
   expect(pw.status === 401, "the admin password stays (wrong one refused)");
   const relog = await emailLogin(`bob.${run}@example.com`);
   expect((await me(relog.cookie))?.role === "admin", "the admin's session carries the role");
+  // The admin password enters the owner's account: the only admin by default
+  const uidOf = (r) => {
+    const t = cookieOf(r.res, "auth_token");
+    return t ? JSON.parse(Buffer.from(t.split(".")[1], "base64url")).uid ?? JSON.parse(Buffer.from(t.split(".")[1], "base64url")).email : null;
+  };
+  if (process.env.ADMIN_PASSWORD) {
+    const admins = (await call("/api/admin/users", { cookie: adminCookie })).json.users.filter((u) => u.role === "admin");
+    if (admins.length === 1) {
+      const pwOk = await call("/api/admin/auth", { method: "POST", body: { password: process.env.ADMIN_PASSWORD } });
+      expect(pwOk.status === 200 && uidOf(pwOk) === globalThis.bob.uid && !!cookieOf(pwOk.res, "admin_token"), "the admin password enters the only admin's own account");
+    }
+    const D = `dora.${run}@example.com`;
+    await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { id: D, role: "admin" } });
+    const notAdmin = await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { passwordAccount: `nobody-${run}` } });
+    expect(notAdmin.status === 400, "the password account must be an admin account");
+    await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { passwordAccount: D } });
+    const list = await call("/api/admin/users", { cookie: adminCookie });
+    expect(list.json.passwordAccount === D, "admin page: chosen password account");
+    const pwDora = await call("/api/admin/auth", { method: "POST", body: { password: process.env.ADMIN_PASSWORD } });
+    expect(uidOf(pwDora) === D, "…the password now enters that account");
+    await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { id: D, role: "user" } });
+  }
   await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { id: globalThis.bob.uid, role: "user" } });
   const gone = await call("/api/admin/auth", { cookie: relog.cookie, method: "POST", body: { useAccount: true } });
   expect(gone.status === 403, "role taken away: no longer enters (checked against the database)");

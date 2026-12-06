@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyChallenge, verifyToken, hashOTP } from "@/lib/auth";
 import { withinDailyLimit } from "@/lib/rateLimit";
-import { AccountError, emailSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
+import { AccountError, emailSignIn, linkLogin, pendingMerge, sessionAccountId, setSession } from "@/lib/accounts";
 
 const MAX_TRIES_PER_CODE = 5;
 
@@ -44,15 +44,20 @@ export async function POST(request: NextRequest) {
     }
 
     // Adding the email to the signed-in account (the code proved it's theirs):
-    // an account that signed in with it before is merged in
+    // an account that signed in with it before is merged in once the user
+    // confirms on the account page (mergeToken)
     if (typeof payload.linkTo === "string") {
       const session = await verifyToken(request.cookies.get("auth_token")?.value ?? "");
       if (sessionAccountId(session) !== payload.linkTo) {
         return NextResponse.json({ error: "请先登录", code: "signed_out" }, { status: 401 });
       }
       try {
-        const { merged } = await linkLogin(payload.linkTo, "email", email);
-        return NextResponse.json({ success: true, linked: "email", merged });
+        const r = await linkLogin(payload.linkTo, "email", email);
+        // It belongs to another account: the account page asks first
+        if (r.pendingFrom) {
+          return NextResponse.json({ success: true, mergeToken: await pendingMerge(payload.linkTo, "email", email) });
+        }
+        return NextResponse.json({ success: true, linked: "email", merged: r.merged });
       } catch (error) {
         if (error instanceof AccountError) return NextResponse.json({ error: error.code, code: error.code }, { status: 409 });
         throw error;

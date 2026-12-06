@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { AccountError, larkSignIn, linkLogin, sessionAccountId, setSession } from "@/lib/accounts";
+import { AccountError, larkSignIn, linkLogin, pendingMerge, sessionAccountId, setSession } from "@/lib/accounts";
 import { randomBytes } from "node:crypto";
 import {
   backToAppPage,
@@ -64,7 +64,9 @@ export async function GET(req: NextRequest) {
     const id = sessionAccountId(session);
     if (!id || session?.role === "guest" || id === "guest" || id === "admin") return fail("signed_out");
     try {
-      const { merged } = await linkLogin(id, "lark", t.unionId);
+      const { merged, pendingFrom } = await linkLogin(id, "lark", t.unionId);
+      // Another account has this Lark: the account page asks first
+      if (pendingFrom) return clear(NextResponse.redirect(new URL(`/settings/account?merge=${await pendingMerge(id, "lark", t.unionId)}`, origin), 303));
       console.log(`[sso] lark linked${merged ? " (merged an account)" : ""}`);
       return clear(NextResponse.redirect(new URL(`/settings/account?linked=lark${merged ? "&merged=1" : ""}`, origin), 303));
     } catch (error) {

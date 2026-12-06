@@ -17,7 +17,8 @@ import type { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { signToken } from "@/lib/auth";
 import { getAuthUsers, getDefaultModel } from "@/lib/edge-config";
-import { isSupportedModel } from "@/lib/models";
+import { cheaperModel, isSupportedModel } from "@/lib/models";
+import { peekOnce, putOnce, takeOnce } from "@/lib/oneTime";
 import { meetingsAvailable, query, transaction } from "@/lib/meetings/db";
 
 export type LoginKind = "email" | "lark";
@@ -44,6 +45,8 @@ export interface Account {
 // token of a Lark-only account works while its owner signed in within it
 export const LARK_SESSION_DAYS = 7;
 export const EMAIL_SESSION_DAYS = 15;
+// The admin password (emergency way in): a day, like the admin page cookie
+export const PASSWORD_SESSION_DAYS = 1;
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 // How an account id is stored: old ids (emails) lower-cased, "u_…" as is
@@ -233,8 +236,8 @@ export function sessionAccountId(payload: { [claim: string]: unknown } | null | 
   return typeof id === "string" ? id : "";
 }
 
-export async function setSession(res: NextResponse, a: Account, via: "email" | "lark"): Promise<void> {
-  const days = via === "lark" ? LARK_SESSION_DAYS : EMAIL_SESSION_DAYS;
+export async function setSession(res: NextResponse, a: Account, via: "email" | "lark" | "password"): Promise<void> {
+  const days = via === "lark" ? LARK_SESSION_DAYS : via === "password" ? PASSWORD_SESSION_DAYS : EMAIL_SESSION_DAYS;
   const claims: Record<string, unknown> = {
     // `email` is the account id: everything that keys data reads this claim
     email: a.id,
@@ -353,19 +356,24 @@ async function mergeInto(c: PoolClient, from: string, into: string): Promise<voi
   await c.query(`UPDATE api_tokens SET email = $2 WHERE email = $1`, [from, into]);
   await c.query(`UPDATE feedback SET email = $2 WHERE email = $1`, [from, into]);
   await c.query(`UPDATE account_logins SET account_id = $2 WHERE account_id = $1`, [from, into]);
-  // Keep the more: on the list, admin, AI terms; the model and name of `into`
-  // unless it has none
+  // The cheaper of the two models (users don't choose them; owner's call
+  // 2026-12-05)
+  const models = await c.query<{ id: string; model: string | null }>(`SELECT id, model FROM accounts WHERE id = ANY($1)`, [[from, into]]);
+  const modelOf = (id: string) => models.rows.find((r) => r.id === id)?.model ?? null;
+  const model = cheaperModel(modelOf(into), modelOf(from));
+  // Keep the more: on the list, admin, AI terms; the name of `into` unless it
+  // has none
   await c.query(
     `UPDATE accounts a SET
        listed = a.listed OR f.listed,
        role = CASE WHEN a.role = 'admin' OR f.role = 'admin' THEN 'admin' ELSE a.role END,
        ai_terms = a.ai_terms OR f.ai_terms,
-       model = COALESCE(a.model, f.model),
+       model = $3,
        name = CASE WHEN a.name = '' THEN f.name ELSE a.name END,
        created_at = LEAST(a.created_at, f.created_at),
        last_lark_login_at = GREATEST(a.last_lark_login_at, f.last_lark_login_at)
      FROM accounts f WHERE a.id = $2 AND f.id = $1`,
-    [from, into]
+    [from, into, model]
   );
   await c.query(`DELETE FROM accounts WHERE id = $1`, [from]);
   console.log(`[accounts] merged an account into another`);
@@ -374,7 +382,12 @@ async function mergeInto(c: PoolClient, from: string, into: string): Promise<voi
 // Adds a proven sign-in to an account. If it belonged to another account,
 // that account is merged in (its meetings, tokens, usage come along).
 // Returns whether an account was merged.
-export async function linkLogin(accountId: string, kind: LoginKind, rawValue: string): Promise<{ merged: boolean }> {
+export async function linkLogin(
+  accountId: string,
+  kind: LoginKind,
+  rawValue: string,
+  opts: { confirmMerge?: boolean } = {}
+): Promise<{ merged: boolean; pendingFrom?: string }> {
   if (!meetingsAvailable()) throw new Error("Linking needs the database");
   await db();
   const value = kind === "email" ? normalizeEmail(rawValue) : rawValue;
@@ -392,6 +405,9 @@ export async function linkLogin(accountId: string, kind: LoginKind, rawValue: st
       if (has.rowCount) throw new AccountError("lark_taken");
     }
     if (owner) {
+      // Another account: merged only once the user said yes (they see what
+      // it holds first: pendingMerge / mergeSummary)
+      if (!opts.confirmMerge) return { merged: false, pendingFrom: owner };
       await mergeInto(c, owner, accountId);
       return { merged: true };
     }
@@ -484,4 +500,109 @@ export async function accountLabels(): Promise<Map<string, string>> {
     out.set(a.id, [a.name, emailsOf(a)[0] ?? (larkIdOf(a) ? "Lark" : "")].filter(Boolean).join(" · "));
   }
   return out;
+}
+
+// --- A merge waiting for the user's yes (owner's call 2026-12-05) ---
+// A proven sign-in (email code, Lark) that belongs to another account isn't
+// merged at once: the account page shows what that account holds and asks.
+// The proof is kept 10 minutes under a random token, for this account only.
+const PENDING_MERGE_SECONDS = 600;
+interface PendingMerge {
+  accountId: string;
+  kind: LoginKind;
+  value: string;
+}
+
+export async function pendingMerge(accountId: string, kind: LoginKind, value: string): Promise<string> {
+  const token = randomBytes(24).toString("base64url");
+  const v = kind === "email" ? normalizeEmail(value) : value;
+  await putOnce(`merge:${token}`, { accountId, kind, value: v } satisfies PendingMerge, PENDING_MERGE_SECONDS);
+  return token;
+}
+
+export interface MergeSummary {
+  name: string;
+  emails: string[];
+  lark: boolean;
+  meetings: number;
+  termPacks: number;
+  apiTokens: number;
+  admin: boolean;
+  aiTerms: boolean;
+}
+
+async function summaryOf(id: string): Promise<MergeSummary | null> {
+  const a = await getAccount(id);
+  if (!a) return null;
+  const [counts] = await query<{ meetings: string; packs: string; tokens: string }>(
+    `SELECT (SELECT count(*) FROM meetings WHERE owner_email = $1) AS meetings,
+            (SELECT count(*) FROM user_term_packs WHERE email = $1) AS packs,
+            (SELECT count(*) FROM api_tokens WHERE email = $1) AS tokens`,
+    [id]
+  );
+  return {
+    name: a.name,
+    emails: emailsOf(a),
+    lark: !!larkIdOf(a),
+    meetings: Number(counts?.meetings ?? 0),
+    termPacks: Number(counts?.packs ?? 0),
+    apiTokens: Number(counts?.tokens ?? 0),
+    admin: a.role === "admin",
+    aiTerms: a.aiTerms,
+  };
+}
+
+// What the other account holds, for the signed-in account that asked
+export async function mergeSummary(token: string, accountId: string): Promise<MergeSummary | null> {
+  const p = await peekOnce<PendingMerge>(`merge:${token}`);
+  if (!p || p.accountId !== accountId) return null;
+  const owner = await accountForLogin(p.kind, p.value);
+  return owner && owner.id !== accountId ? summaryOf(owner.id) : null;
+}
+
+// The user said yes: link (and merge). null when the token is unknown,
+// expired or not this account's.
+export async function confirmMerge(token: string, accountId: string): Promise<{ merged: boolean } | null> {
+  const p = await peekOnce<PendingMerge>(`merge:${token}`);
+  if (!p || p.accountId !== accountId) return null;
+  await takeOnce(`merge:${token}`);
+  const r = await linkLogin(accountId, p.kind, p.value, { confirmMerge: true });
+  return { merged: r.merged };
+}
+
+// --- The admin password's account (owner's call 2026-12-05) ---
+// Signing in with the admin password enters this account (its meetings, its
+// settings, admin), so the password is one more way into the owner's own
+// account. Set in the admin page; unset, the only admin account. None (or
+// the database down): the old data-less "admin" session. A chosen account
+// that is no longer an admin doesn't count.
+const PASSWORD_ACCOUNT_KEY = "admin_password_account";
+
+export async function passwordAccountSetting(): Promise<string | null> {
+  const rows = await query<{ value: string }>(`SELECT value FROM app_settings WHERE key = $1`, [PASSWORD_ACCOUNT_KEY]);
+  return rows[0]?.value ?? null;
+}
+
+export async function setPasswordAccount(id: string | null): Promise<void> {
+  if (id === null) {
+    await query(`DELETE FROM app_settings WHERE key = $1`, [PASSWORD_ACCOUNT_KEY]);
+    return;
+  }
+  await query(
+    `INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [PASSWORD_ACCOUNT_KEY, id]
+  );
+}
+
+export async function passwordAccount(): Promise<Account | null> {
+  if (!meetingsAvailable()) return null;
+  await db();
+  const chosen = await passwordAccountSetting();
+  if (chosen) {
+    // Only while it is still an admin account
+    const a = await getAccount(chosen);
+    if (a?.role === "admin") return a;
+  }
+  const admins = (await listAccounts()).filter((a) => a.role === "admin");
+  return admins.length === 1 ? admins[0] : null;
 }

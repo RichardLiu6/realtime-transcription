@@ -9,6 +9,7 @@ import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
 import { PLATFORM_URL } from "@/lib/platform";
 export { LARK_SESSION_DAYS } from "@/lib/accounts";
+import { putOnce, takeOnce } from "@/lib/oneTime";
 
 export const SSO_STATE_COOKIE = "sso_state";
 // Set by /start?link=1: the signed-in user is adding Lark to their account
@@ -113,48 +114,13 @@ export async function challengeOf(verifier: string): Promise<string> {
   return Buffer.from(digest).toString("base64url");
 }
 
-function redis(): { url: string; token: string } | null {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url, token } : null;
-}
-
-async function redisCommand(r: { url: string; token: string }, command: string[]): Promise<unknown> {
-  const res = await fetch(r.url, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${r.token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(command),
-    cache: "no-store",
-  });
-  const data = (await res.json().catch(() => null)) as { result?: unknown; error?: string } | null;
-  if (!res.ok || data?.error) throw new Error(`redis ${res.status}: ${data?.error ?? ""}`);
-  return data?.result ?? null;
-}
-
-const handoffMemory = new Map<string, { value: Handoff; until: number }>();
-
 export async function putHandoff(code: string, value: Handoff): Promise<void> {
-  const r = redis();
-  if (r) {
-    // The command as a JSON array (the value isn't put in the URL path)
-    await redisCommand(r, ["SET", `sso:handoff:${code}`, JSON.stringify(value), "EX", String(HANDOFF_SECONDS)]);
-    return;
-  }
-  handoffMemory.set(code, { value, until: Date.now() + HANDOFF_SECONDS * 1000 });
+  await putOnce(`sso:handoff:${code}`, value, HANDOFF_SECONDS);
 }
 
 // Read and delete in one step: a code works once
 export async function takeHandoff(code: string): Promise<Handoff | null> {
-  const r = redis();
-  if (r) {
-    const result = await redisCommand(r, ["GETDEL", `sso:handoff:${code}`]);
-    return typeof result === "string" ? (JSON.parse(result) as Handoff) : null;
-  }
-  const now = Date.now();
-  for (const [k, v] of handoffMemory) if (v.until < now) handoffMemory.delete(k);
-  const hit = handoffMemory.get(code);
-  handoffMemory.delete(code);
-  return hit ? hit.value : null;
+  return takeOnce<Handoff>(`sso:handoff:${code}`);
 }
 
 // The last page in the sign-in browser: to the app (the system sheet closes
