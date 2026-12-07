@@ -360,7 +360,8 @@ async function mergeInto(c: PoolClient, from: string, into: string): Promise<voi
   // 2026-12-05)
   const models = await c.query<{ id: string; model: string | null }>(`SELECT id, model FROM accounts WHERE id = ANY($1)`, [[from, into]]);
   const modelOf = (id: string) => models.rows.find((r) => r.id === id)?.model ?? null;
-  const model = cheaperModel(modelOf(into), modelOf(from));
+  // (`from` may be no account at all: the old "admin" session, claimAdminData)
+  const model = models.rows.some((r) => r.id === from) ? cheaperModel(modelOf(into), modelOf(from)) : modelOf(into);
   // Keep the more: on the list, admin, AI terms; the name of `into` unless it
   // has none
   await c.query(
@@ -605,4 +606,47 @@ export async function passwordAccount(): Promise<Account | null> {
   }
   const admins = (await listAccounts()).filter((a) => a.role === "admin");
   return admins.length === 1 ? admins[0] : null;
+}
+
+// --- Data left under the old "admin" session (before 2026-12-05) ---
+// Signing in with the admin password used to be a data-less session whose id
+// was "admin": what was recorded then (meetings, usage, term packs …) is
+// owned by "admin", which no account is, so merging accounts never moved it.
+// The admin page offers to move it into the password account.
+export interface AdminLeftovers {
+  meetings: number;
+  usageRows: number;
+  termPacks: number;
+  apiTokens: number;
+  feedback: number;
+}
+
+export async function adminLeftovers(): Promise<AdminLeftovers> {
+  if (!meetingsAvailable()) return { meetings: 0, usageRows: 0, termPacks: 0, apiTokens: 0, feedback: 0 };
+  await db();
+  const rows = await query<{ meetings: number; usage_rows: number; term_packs: number; api_tokens: number; feedback: number }>(
+    `SELECT
+       (SELECT count(*)::int FROM meetings WHERE owner_email = 'admin') AS meetings,
+       (SELECT count(*)::int FROM usage_monthly WHERE email = 'admin') AS usage_rows,
+       (SELECT count(*)::int FROM user_term_packs WHERE email = 'admin') AS term_packs,
+       (SELECT count(*)::int FROM api_tokens WHERE email = 'admin') AS api_tokens,
+       (SELECT count(*)::int FROM feedback WHERE email = 'admin') AS feedback`
+  );
+  const r = rows[0];
+  return { meetings: r.meetings, usageRows: r.usage_rows, termPacks: r.term_packs, apiTokens: r.api_tokens, feedback: r.feedback };
+}
+
+// Moves everything "admin" owns into `into` (an admin account). Returns what
+// was moved; running it again moves nothing.
+export async function claimAdminData(into: string): Promise<AdminLeftovers> {
+  await db();
+  const a = await getAccount(into);
+  if (a?.role !== "admin") throw new AccountError("not_found");
+  const before = await adminLeftovers();
+  await transaction(async (c) => {
+    await c.query(`SELECT pg_advisory_xact_lock(hashtext('claim:admin'))`);
+    await mergeInto(c, "admin", into);
+  });
+  console.log(`[accounts] moved the old admin session's data into an account (${before.meetings} meetings)`);
+  return before;
 }

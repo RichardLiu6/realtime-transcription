@@ -3,6 +3,8 @@ import { SUPPORTED_MODELS } from "@/lib/edge-config";
 import {
   AccountError,
   addListedEmail,
+  adminLeftovers,
+  claimAdminData,
   emailsOf,
   getAccount,
   larkIdOf,
@@ -38,7 +40,9 @@ export async function GET() {
     const users = accounts.filter((a) => a.listed || larkIdOf(a) || a.role === "admin").map(view);
     // The account the admin password signs in to (lib/accounts.ts)
     const pw = await passwordAccount().catch(() => null);
-    return NextResponse.json({ users, passwordAccount: pw?.id ?? null });
+    // What the old data-less "admin" session left (can be moved to an account)
+    const leftovers = await adminLeftovers().catch(() => null);
+    return NextResponse.json({ users, passwordAccount: pw?.id ?? null, adminLeftovers: leftovers });
   } catch (err) {
     console.error("List users error:", err);
     return NextResponse.json({ error: "获取用户列表失败" }, { status: 500 });
@@ -69,6 +73,17 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
+    // PATCH {claimAdminData: id}: what the old "admin" session recorded goes
+    // to that (admin) account
+    if (typeof body.claimAdminData === "string") {
+      try {
+        const moved = await claimAdminData(body.claimAdminData);
+        return NextResponse.json({ success: true, moved });
+      } catch (err) {
+        if (err instanceof AccountError) return NextResponse.json({ error: "只能归到管理员账号" }, { status: 400 });
+        throw err;
+      }
+    }
     if (typeof body.passwordAccount === "string") {
       const a = await getAccount(body.passwordAccount);
       if (a?.role !== "admin") return NextResponse.json({ error: "只能选管理员账号" }, { status: 400 });

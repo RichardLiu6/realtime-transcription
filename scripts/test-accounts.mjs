@@ -310,6 +310,31 @@ const X = await larkLogin({ unionId: `on_x_${run}`, name: "徐 Lark" });
   expect(gone.status === 403, "role taken away: no longer enters (checked against the database)");
 }
 
+// 8b. Data the old data-less "admin" session recorded (before 2026-12-05)
+// goes to an admin account from the admin page
+{
+  const oldAdmin = `auth_token=${await new SignJWT({ email: "admin", name: "admin", role: "admin" }).setProtectedHeader({ alg: "HS256" }).setExpirationTime("1h").sign(enc(JWT_SECRET))}`;
+  const left = await newMeeting(oldAdmin, "录于旧管理员会话");
+  const before = (await call("/api/admin/users", { cookie: adminCookie })).json?.adminLeftovers;
+  expect(before?.meetings >= 1, "admin page: counts what the old admin session left");
+  const notAdmin = await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { claimAdminData: globalThis.bob.uid } });
+  expect(notAdmin.status === 400, "…only to an admin account");
+  const noCookie = await call("/api/admin/users", { method: "PATCH", body: { claimAdminData: globalThis.bob.uid } });
+  expect(noCookie.status !== 200, "…and only from the admin page");
+  await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { id: globalThis.bob.uid, role: "admin" } });
+  const modelBefore = (await call("/api/admin/users", { cookie: adminCookie })).json.users.find((u) => u.id === globalThis.bob.uid)?.model;
+  const claim = await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { claimAdminData: globalThis.bob.uid } });
+  expect(claim.status === 200 && claim.json?.moved?.meetings === before.meetings, "claimed: reports what moved");
+  const bobNow = await emailLogin(`bob.${run}@example.com`);
+  expect((await myMeetings(bobNow.cookie)).some((m) => m.id === left), "…the meeting is now the account's");
+  const after = await call("/api/admin/users", { cookie: adminCookie });
+  expect(after.json?.adminLeftovers?.meetings === 0, "…nothing left under admin");
+  expect(after.json.users.find((u) => u.id === globalThis.bob.uid)?.model === modelBefore, "…the account's model unchanged");
+  const again = await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { claimAdminData: globalThis.bob.uid } });
+  expect(again.status === 200 && again.json?.moved?.meetings === 0, "claiming again moves nothing");
+  await call("/api/admin/users", { cookie: adminCookie, method: "PATCH", body: { id: globalThis.bob.uid, role: "user" } });
+}
+
 // 9. Taking an email off the list
 {
   await call("/api/admin/users", { cookie: adminCookie, method: "DELETE", body: { id: A } });
