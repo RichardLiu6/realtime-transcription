@@ -136,6 +136,9 @@ export default function AdminPage() {
   const [users, setUsers] = useState<User[]>([]);
   // The account the admin password signs in to (lib/accounts.ts passwordAccount)
   const [passwordAccountId, setPasswordAccountId] = useState<string | null>(null);
+  // Data the old data-less "admin" session left (before 2026-12-05)
+  const [leftovers, setLeftovers] = useState<{ meetings: number; usageRows: number; termPacks: number; apiTokens: number; feedback: number } | null>(null);
+  const [claiming, setClaiming] = useState(false);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
@@ -184,6 +187,7 @@ export default function AdminPage() {
       if (res.ok) {
         setUsers(data.users);
         setPasswordAccountId(data.passwordAccount ?? null);
+        setLeftovers(data.adminLeftovers ?? null);
       }
     } catch {
       setError("获取用户列表失败");
@@ -489,6 +493,54 @@ export default function AdminPage() {
               </div>
             }
           >
+            {(() => {
+              const l = leftovers;
+              const owner = users.find((u) => u.id === passwordAccountId);
+              if (!l || !owner || l.meetings + l.usageRows + l.termPacks + l.apiTokens + l.feedback === 0) return null;
+              const parts = [
+                l.meetings && `${l.meetings} 场会议`,
+                l.usageRows && `${l.usageRows} 条用量`,
+                l.termPacks && `${l.termPacks} 个术语包`,
+                l.apiTokens && `${l.apiTokens} 个 API 令牌`,
+                l.feedback && `${l.feedback} 条反馈`,
+              ].filter(Boolean);
+              const who = owner.name || owner.emails[0];
+              return (
+                <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-admin-leftovers>
+                  <span className="min-w-0 flex-1">
+                    旧版管理员密码登录时录的数据还记在「admin」名下，不属于任何账号：{parts.join("、")}。
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 shrink-0 text-xs"
+                    disabled={claiming}
+                    data-admin-claim
+                    onClick={async () => {
+                      if (!confirm(`把这些数据（${parts.join("、")}）归到「${who}」？`)) return;
+                      setClaiming(true);
+                      const res = await fetch("/api/admin/users", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ claimAdminData: owner.id }),
+                      }).catch(() => null);
+                      const data = await res?.json().catch(() => ({}));
+                      setClaiming(false);
+                      if (!res?.ok) return setError(data?.error || "归档失败");
+                      setSuccess(`已归到「${who}」：${data.moved?.meetings ?? 0} 场会议`);
+                      fetchUsers();
+                      fetch("/api/admin/saved-meetings")
+                        .then((r) => r.json())
+                        .then((d) => setSavedMeetings(d.available ? d.meetings : null))
+                        .catch(() => {});
+                    }}
+                  >
+                    {claiming && <Loader2 className="size-3.5 animate-spin" />}
+                    归到「{who}」
+                  </Button>
+                </div>
+              );
+            })()}
             {users.length === 0 ? (
               <AdminEmpty>暂无用户，请添加</AdminEmpty>
             ) : (
