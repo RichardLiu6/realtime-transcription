@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Loader2, Mic, Minus, Pause, Play, Plus, Square, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowDown, Loader2, Mic, Minus, Pause, Play, Plus, Square, X } from "lucide-react";
 import type { BilingualEntry, SpeakerInfo, TranslationMode } from "@/types/bilingual";
 import { useLanguageName, useLocale, useT, type TranslationKey } from "@/lib/i18n";
 import { useStoredState } from "@/lib/useStoredState";
@@ -394,7 +394,44 @@ export default function PresentationMode({
     return () => previous?.focus?.();
   }, []);
 
-  // --- Captions
+  // --- Captions: a scrolling column that follows the latest sentence while
+  // it is scrolled to the bottom; scrolled up (finger or wheel) it holds
+  // still and offers 回到最新. Was overflow: hidden + a CSS mask, which
+  // couldn't be scrolled by hand and on the iPhone stopped repainting after
+  // a few seconds (WebKit and masked layers).
+  const logRef = useRef<HTMLDivElement>(null);
+  const followingRef = useRef(true);
+  const [following, setFollowing] = useState(true);
+  const onLogScroll = () => {
+    const el = logRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+    followingRef.current = atBottom;
+    setFollowing(atBottom);
+  };
+  const toLatest = () => {
+    const el = logRef.current;
+    if (!el) return;
+    followingRef.current = true;
+    setFollowing(true);
+    el.scrollTop = el.scrollHeight;
+  };
+  // After every render (new text, font size, view): stay at the bottom
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    if (el && followingRef.current) el.scrollTop = el.scrollHeight;
+  });
+  // The window or the phone turning: stay at the bottom too
+  useEffect(() => {
+    const el = logRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (followingRef.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const visible = entries
     .filter((e) => e.isFinal || (!finalOnly && (e.originalText || e.interimOriginal)))
     .slice(-MAX_SENTENCES);
@@ -825,25 +862,46 @@ export default function PresentationMode({
               ))}
             </div>
           )}
-          <div
-            role="log"
-            aria-live="polite"
-            data-present-log
-            className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden"
-            style={{
-              maskImage: "linear-gradient(to bottom, transparent 0, #000 25%)",
-              WebkitMaskImage: "linear-gradient(to bottom, transparent 0, #000 25%)",
-            }}
-          >
-            {items.length > 0 ? (
-              items
-            ) : (
-              <p
-                className="shrink-0 self-center text-center"
-                style={{ color: colors.muted, fontSize: "max(18px, 0.7em)" }}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              ref={logRef}
+              role="log"
+              aria-live="polite"
+              data-present-log
+              onScroll={onLogScroll}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {/* At least as tall as the view, captions at its bottom */}
+              <div className="flex min-h-full flex-col justify-end">
+                {items.length > 0 ? (
+                  items
+                ) : (
+                  <p
+                    className="shrink-0 self-center text-center"
+                    style={{ color: colors.muted, fontSize: "max(18px, 0.7em)" }}
+                  >
+                    {isRecording ? t("listening") : t("present_empty")}
+                  </p>
+                )}
+              </div>
+            </div>
+            {/* Older sentences fade out at the top (an overlay, not a mask) */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 h-1/4"
+              style={{ background: `linear-gradient(to bottom, ${colors.bg}, transparent)` }}
+            />
+            {!following && (
+              <button
+                type="button"
+                data-present-latest
+                onClick={toLatest}
+                className="absolute bottom-2 right-0 inline-flex items-center gap-1.5 rounded-full border border-current/30 px-3 py-1.5 shadow-lg"
+                style={{ background: colors.bg, color: colors.text, fontSize: "max(14px, 0.4em)" }}
               >
-                {isRecording ? t("listening") : t("present_empty")}
-              </p>
+                <ArrowDown className="size-4" aria-hidden />
+                {t("scroll_to_latest")}
+              </button>
             )}
           </div>
         </div>
