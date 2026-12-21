@@ -138,6 +138,12 @@ CREATE TABLE IF NOT EXISTS official_term_packs (
 ALTER TABLE user_term_packs ADD COLUMN IF NOT EXISTS topic text NOT NULL DEFAULT '';
 ALTER TABLE official_term_packs ADD COLUMN IF NOT EXISTS topic text NOT NULL DEFAULT '';
 ALTER TABLE term_suggestions ADD COLUMN IF NOT EXISTS topic text NOT NULL DEFAULT '';
+-- Reading a meeting while it is recorded (API / CLI): the recording page's
+-- last heartbeat, and a revision per save so a reader asks only for what
+-- changed since its last read
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS live_at timestamptz;
+ALTER TABLE meetings ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0;
+ALTER TABLE meeting_entries ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0;
 -- Personal API tokens (read-only access to one's meetings): only a hash
 CREATE TABLE IF NOT EXISTS api_tokens (
   id text PRIMARY KEY,

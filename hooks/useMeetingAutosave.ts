@@ -14,6 +14,12 @@ import { getLocale } from "@/lib/i18n";
 // starts a new one. Stop/start within a meeting continues the same one.
 
 const SAVE_INTERVAL_MS = 3000;
+// While recording, a save goes out at least this often even when nothing
+// changed: the meeting's "live" heartbeat, so the API / CLI know it is being
+// recorded (the server counts it live for 45 s after the last one). In the
+// mobile app a page suspended in the background sends none: the meeting
+// reads as not live until the page is back, its sentences still arrive.
+const HEARTBEAT_MS = 15_000;
 const MAX_ENTRIES_PER_SAVE = 200;
 // An untitled meeting gets a title written from its opening, once: after
 // this much of it, or when the recording stops with a few sentences saved
@@ -91,6 +97,9 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
   // What the server already has, for the current meeting
   const sent = useRef(new Map<string, BilingualEntry>());
   const sentMeta = useRef("");
+  const lastSaved = useRef(0);
+  // What the server was last told about the recording (live or not)
+  const sentLive = useRef(false);
   const busy = useRef(false);
 
   // Ask for the automatic title once the opening is saved
@@ -108,19 +117,43 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
   const save = useCallback(
     async (id: string, keepalive = false) => {
       if (busy.current) return;
-      const { entries: current, speakers: sp, settings: st } = latest.current;
-      // Cleared by 新会议: nothing of this meeting left to save (and an
-      // empty speaker list must not overwrite the saved one)
-      if (current.length === 0) return;
+      const { entries: current, speakers: sp, settings: st, recording: live } = latest.current;
+      // Cleared by 新会议, or nothing said yet: no sentences or speakers to
+      // save (an empty speaker list must not overwrite the saved one) — only
+      // the live heartbeat / its end
+      if (current.length === 0) {
+        const due = live ? Date.now() - lastSaved.current >= HEARTBEAT_MS : sentLive.current;
+        if (!due || busy.current) return;
+        busy.current = true;
+        try {
+          const res = await fetch(`/api/meetings/${id}/entries`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ entries: [], live }),
+            keepalive,
+          });
+          if (res.ok) {
+            lastSaved.current = Date.now();
+            sentLive.current = live;
+          }
+        } catch {
+          // the next tick tries again
+        } finally {
+          busy.current = false;
+        }
+        return;
+      }
       const changed = current.filter((e) => e.isFinal && e.originalText && sent.current.get(e.id) !== e);
       const batch = changed.slice(0, MAX_ENTRIES_PER_SAVE);
       const meta = {
         speakers: Array.from(sp.values()).map((s) => ({ id: s.id, label: s.label, color: s.color })),
         settings: st,
         durationMs: Math.max(0, ...current.map((e) => e.endMs || e.startMs || 0)),
+        live,
       };
       const metaJson = JSON.stringify(meta);
-      if (batch.length === 0 && metaJson === sentMeta.current) return;
+      const heartbeatDue = live && Date.now() - lastSaved.current >= HEARTBEAT_MS;
+      if (batch.length === 0 && metaJson === sentMeta.current && !heartbeatDue) return;
       busy.current = true;
       setStatus("saving");
       try {
@@ -133,6 +166,8 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
         if (!res.ok) throw new Error(String(res.status));
         for (const e of batch) sent.current.set(e.id, e);
         sentMeta.current = metaJson;
+        lastSaved.current = Date.now();
+        sentLive.current = live;
         setStatus(changed.length > batch.length ? "saving" : "saved");
         maybeTitle(id, meta.durationMs);
       } catch {
@@ -149,6 +184,8 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
     if (!meetingId) return;
     sent.current = new Map();
     sentMeta.current = "";
+    lastSaved.current = 0;
+    sentLive.current = false;
     const timer = setInterval(() => save(meetingId), SAVE_INTERVAL_MS);
     // Closing or reloading the tab: send what's left (small bodies only)
     const onHide = () => {

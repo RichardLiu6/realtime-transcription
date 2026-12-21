@@ -72,7 +72,13 @@ interface SummaryRow {
   duration_ms: number;
   entry_count: number;
   recording_count: string;
+  live: boolean;
 }
+
+// Being recorded right now: the recording page sends a heartbeat at least
+// every 15 s while it records (useMeetingAutosave) and clears it on stop
+export const LIVE_SECONDS = 45;
+const LIVE_COLUMN = `(m.live_at IS NOT NULL AND m.live_at > now() - make_interval(secs => ${LIVE_SECONDS})) AS live`;
 
 // Who owns it, for "shared by …": the account's name and an email it signs in with
 const OWNER_COLUMNS = `(SELECT a.name FROM accounts a WHERE a.id = m.owner_email) AS owner_name,
@@ -89,6 +95,7 @@ function toSummary(r: SummaryRow, email: string): MeetingSummary {
     entryCount: r.entry_count,
     recordingCount: Number(r.recording_count),
     shared: r.owner_email !== email,
+    live: r.live === true,
   };
 }
 
@@ -100,6 +107,7 @@ export async function listMeetings(email: string, search = ""): Promise<MeetingS
   const rows = await query<SummaryRow>(
     `SELECT m.id, m.title, m.owner_email, m.created_at, m.duration_ms, m.entry_count,
             (SELECT count(*) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_count,
+            ${LIVE_COLUMN},
             ${OWNER_COLUMNS}
        FROM meetings m
       WHERE m.expires_at > now()
@@ -114,11 +122,33 @@ export async function listMeetings(email: string, search = ""): Promise<MeetingS
   return rows.map((r) => toSummary(r, email));
 }
 
-export async function getMeeting(id: string, email: string, access: Access): Promise<MeetingDetail | null> {
+// The meetings being recorded right now, the user's own and those shared
+// with them (nothing said yet included), newest first
+export async function liveMeetings(email: string): Promise<MeetingSummary[]> {
+  const rows = await query<SummaryRow>(
+    `SELECT m.id, m.title, m.owner_email, m.created_at, m.duration_ms, m.entry_count,
+            (SELECT count(*) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_count,
+            ${LIVE_COLUMN},
+            ${OWNER_COLUMNS}
+       FROM meetings m
+      WHERE m.expires_at > now()
+        AND m.live_at > now() - make_interval(secs => ${LIVE_SECONDS})
+        AND (m.owner_email = $1 OR EXISTS (SELECT 1 FROM meeting_shares s WHERE s.meeting_id = m.id AND s.email = ANY($2)))
+      ORDER BY m.created_at DESC
+      LIMIT 20`,
+    [email, await shareKeys(email)]
+  );
+  return rows.map((r) => toSummary(r, email));
+}
+
+// `since`: only the sentences added or changed after that revision (the
+// `cursor` of an earlier read)
+export async function getMeeting(id: string, email: string, access: Access, since?: number): Promise<MeetingDetail | null> {
   const rows = await query<
-    SummaryRow & { expires_at: Date; settings: Partial<MeetingSettings>; speakers: SavedSpeaker[]; summary: string | null }
+    SummaryRow & { expires_at: Date; settings: Partial<MeetingSettings>; speakers: SavedSpeaker[]; summary: string | null; rev: string }
   >(
     `SELECT m.*, (SELECT count(*) FROM meeting_recordings r WHERE r.meeting_id = m.id) AS recording_count,
+            ${LIVE_COLUMN},
             ${OWNER_COLUMNS}
        FROM meetings m WHERE m.id = $1`,
     [id]
@@ -126,7 +156,12 @@ export async function getMeeting(id: string, email: string, access: Access): Pro
   const m = rows[0];
   if (!m) return null;
   const [entries, recordings, shares] = await Promise.all([
-    query<{ data: SavedEntry }>(`SELECT data FROM meeting_entries WHERE meeting_id = $1 ORDER BY start_ms, id`, [id]),
+    since === undefined
+      ? query<{ data: SavedEntry }>(`SELECT data FROM meeting_entries WHERE meeting_id = $1 ORDER BY start_ms, id`, [id])
+      : query<{ data: SavedEntry }>(
+          `SELECT data FROM meeting_entries WHERE meeting_id = $1 AND rev > $2 ORDER BY start_ms, id`,
+          [id, since]
+        ),
     query<{ idx: number; content_type: string; size_bytes: string; offset_ms: number; duration_ms: number }>(
       `SELECT idx, content_type, size_bytes, offset_ms, duration_ms FROM meeting_recordings WHERE meeting_id = $1 ORDER BY offset_ms, idx`,
       [id]
@@ -137,6 +172,7 @@ export async function getMeeting(id: string, email: string, access: Access): Pro
   ]);
   return {
     ...toSummary(m, email),
+    cursor: Number(m.rev),
     expiresAt: new Date(m.expires_at).toISOString(),
     settings: m.settings ?? {},
     speakers: m.speakers ?? [],
@@ -160,23 +196,26 @@ export async function getMeeting(id: string, email: string, access: Access): Pro
 export async function saveEntries(
   id: string,
   entries: SavedEntry[],
-  meta: { speakers?: SavedSpeaker[]; settings?: Partial<MeetingSettings>; durationMs?: number }
+  meta: { speakers?: SavedSpeaker[]; settings?: Partial<MeetingSettings>; durationMs?: number; live?: boolean }
 ): Promise<void> {
   await transaction(async (c) => {
     if (entries.length > 0) {
+      // A new revision for the sentences written now (readers ask ?since=)
+      const [{ rev }] = (await c.query<{ rev: string }>(`UPDATE meetings SET rev = rev + 1 WHERE id = $1 RETURNING rev`, [id])).rows;
       await c.query(
-        `INSERT INTO meeting_entries (meeting_id, id, start_ms, data)
-         SELECT $1, e->>'id', COALESCE((e->>'startMs')::numeric::integer, 0), e
+        `INSERT INTO meeting_entries (meeting_id, id, start_ms, data, rev)
+         SELECT $1, e->>'id', COALESCE((e->>'startMs')::numeric::integer, 0), e, $3
            FROM jsonb_array_elements($2::jsonb) e
          ON CONFLICT (meeting_id, id) DO UPDATE SET
            start_ms = EXCLUDED.start_ms,
+           rev = EXCLUDED.rev,
            -- Translations added later (补翻译) survive the recording page
            -- re-saving the sentence without them; incoming ones win
            data = CASE WHEN meeting_entries.data ? 'translations'
              THEN EXCLUDED.data || jsonb_build_object('translations',
                (meeting_entries.data->'translations') || COALESCE(EXCLUDED.data->'translations', '{}'::jsonb))
              ELSE EXCLUDED.data END`,
-        [id, JSON.stringify(entries)]
+        [id, JSON.stringify(entries), rev]
       );
     }
     await c.query(
@@ -185,13 +224,16 @@ export async function saveEntries(
          entry_count = (SELECT count(*) FROM meeting_entries WHERE meeting_id = $1),
          duration_ms = GREATEST(duration_ms, COALESCE($2::integer, 0)),
          speakers = COALESCE($3::jsonb, speakers),
-         settings = COALESCE($4::jsonb, settings)
+         settings = COALESCE($4::jsonb, settings),
+         -- The recording page's heartbeat (true) / stop (false); absent: unchanged
+         live_at = CASE WHEN $5::boolean IS NULL THEN live_at WHEN $5 THEN now() ELSE NULL END
        WHERE id = $1`,
       [
         id,
         meta.durationMs ?? null,
         meta.speakers ? JSON.stringify(meta.speakers) : null,
         meta.settings ? JSON.stringify(meta.settings) : null,
+        meta.live ?? null,
       ]
     );
   });
