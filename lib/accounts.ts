@@ -35,6 +35,9 @@ export interface Account {
   role: "user" | "admin";
   model: string | null;
   aiTerms: boolean;
+  // Reading own meetings while they are recorded (API / CLI `meetings live`):
+  // an admin switches it on per account (owner's call 2026-12-21)
+  liveApi: boolean;
   createdAt: string;
   lastLoginAt: string | null;
   lastLarkLoginAt: string | null;
@@ -60,6 +63,7 @@ interface AccountRow {
   role: string;
   model: string | null;
   ai_terms: boolean;
+  live_api: boolean | null;
   created_at: Date;
   last_login_at: Date | null;
   last_lark_login_at: Date | null;
@@ -78,6 +82,7 @@ function toAccount(r: AccountRow): Account {
     role: r.role === "admin" ? "admin" : "user",
     model: r.model,
     aiTerms: r.ai_terms,
+    liveApi: r.live_api === true,
     createdAt: r.created_at.toISOString(),
     lastLoginAt: r.last_login_at?.toISOString() ?? null,
     lastLarkLoginAt: r.last_lark_login_at?.toISOString() ?? null,
@@ -141,6 +146,7 @@ export async function getAccount(id: string): Promise<Account | null> {
       role: "user",
       model: u.model ?? null,
       aiTerms: u.aiTerms === true,
+      liveApi: false,
       createdAt: u.addedAt ?? "",
       lastLoginAt: null,
       lastLarkLoginAt: null,
@@ -210,6 +216,27 @@ export async function canUseAiTerms(user: { [claim: string]: unknown }): Promise
     console.error("[ai-terms] access check failed:", error);
     return false;
   }
+}
+
+// Reading meetings while they are recorded (live heartbeat on the recording
+// page, `GET /api/v1/meetings/live`, `?since=`): admins always, others when an
+// admin switched it on. The database unreadable → no.
+export async function liveApiAllowed(accountId: string): Promise<boolean> {
+  // The old data-less admin-password session (like accountMayUseApi)
+  if (accountId === "admin") return true;
+  try {
+    const a = await getAccount(accountId);
+    return a?.role === "admin" || a?.liveApi === true;
+  } catch (error) {
+    console.error("[live-api] access check failed:", error);
+    return false;
+  }
+}
+
+export async function canUseLiveApi(user: { [claim: string]: unknown }): Promise<boolean> {
+  const id = sessionAccountId(user);
+  if (user.role === "guest" || !id) return false;
+  return liveApiAllowed(id);
 }
 
 // A personal API token outlives the login: it works while its account is on
@@ -369,6 +396,7 @@ async function mergeInto(c: PoolClient, from: string, into: string): Promise<voi
        listed = a.listed OR f.listed,
        role = CASE WHEN a.role = 'admin' OR f.role = 'admin' THEN 'admin' ELSE a.role END,
        ai_terms = a.ai_terms OR f.ai_terms,
+       live_api = a.live_api OR f.live_api,
        model = $3,
        name = CASE WHEN a.name = '' THEN f.name ELSE a.name END,
        created_at = LEAST(a.created_at, f.created_at),
@@ -392,6 +420,7 @@ export async function linkLogin(
   if (!meetingsAvailable()) throw new Error("Linking needs the database");
   await db();
   const value = kind === "email" ? normalizeEmail(rawValue) : rawValue;
+  if (opts.confirmMerge) await flushUsageFirst();
   return transaction(async (c) => {
     await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`${kind}:${value}`]);
     const cur = await c.query<{ account_id: string }>(
@@ -466,7 +495,7 @@ export async function addListedEmail(rawEmail: string, name: string): Promise<Ac
 
 export async function updateAccount(
   id: string,
-  patch: { name?: string; listed?: boolean; role?: "user" | "admin"; model?: string | null; aiTerms?: boolean }
+  patch: { name?: string; listed?: boolean; role?: "user" | "admin"; model?: string | null; aiTerms?: boolean; liveApi?: boolean }
 ): Promise<Account | null> {
   await db();
   const sets: string[] = [];
@@ -480,6 +509,7 @@ export async function updateAccount(
   if (patch.role !== undefined) add("role", patch.role);
   if (patch.model !== undefined) add("model", patch.model);
   if (patch.aiTerms !== undefined) add("ai_terms", patch.aiTerms);
+  if (patch.liveApi !== undefined) add("live_api", patch.liveApi);
   if (sets.length) await query(`UPDATE accounts SET ${sets.join(", ")} WHERE id = $1`, vals);
   modelCache.delete(id);
   return getAccount(id);
@@ -636,6 +666,13 @@ export async function adminLeftovers(): Promise<AdminLeftovers> {
   return { meetings: r.meetings, usageRows: r.usage_rows, termPacks: r.term_packs, apiTokens: r.api_tokens, feedback: r.feedback };
 }
 
+// Usage still adding up in Redis (lib/usage.ts) is written first, so none of
+// it lands under a merged-away account afterwards. Outside the merge's
+// transaction (a flush inside it would wait for the transaction's locks).
+async function flushUsageFirst(): Promise<void> {
+  await (await import("@/lib/usage")).flushUsage();
+}
+
 // Moves everything "admin" owns into `into` (an admin account). Returns what
 // was moved; running it again moves nothing.
 export async function claimAdminData(into: string): Promise<AdminLeftovers> {
@@ -643,6 +680,7 @@ export async function claimAdminData(into: string): Promise<AdminLeftovers> {
   const a = await getAccount(into);
   if (a?.role !== "admin") throw new AccountError("not_found");
   const before = await adminLeftovers();
+  await flushUsageFirst();
   await transaction(async (c) => {
     await c.query(`SELECT pg_advisory_xact_lock(hashtext('claim:admin'))`);
     await mergeInto(c, "admin", into);

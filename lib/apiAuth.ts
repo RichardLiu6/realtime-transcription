@@ -29,3 +29,15 @@ export async function apiUser(req: NextRequest): Promise<{ email: string } | { r
   }
   return { email: user.email };
 }
+
+// Reading a meeting while it is recorded (`/api/v1/meetings/live`, `?since=`)
+// is switched on per account by an admin (liveApiAllowed)
+export function liveForbidden(): NextResponse {
+  return NextResponse.json(
+    {
+      error: "Reading meetings while they are recorded is not switched on for this account: ask an admin (admin page → 用户 → 实时读取)",
+      code: "live_not_allowed",
+    },
+    { status: 403 }
+  );
+}

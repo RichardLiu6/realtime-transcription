@@ -13,8 +13,11 @@
 //   node abl.mjs meetings export [--q <text>] [--format md|txt|json] [--dir <folder>]
 //   node abl.mjs meetings live [<id>] [--follow] [--interval <s>] [--json]
 //     A meeting being recorded right now: a snapshot (Markdown), or with
-//     --follow every sentence as it is said (a few seconds behind; only
-//     finished sentences), until the recording stops. --json: one JSON
+//     --follow its sentences as they are saved (the recording page saves
+//     every 30 s, so up to about a minute behind; only finished sentences),
+//     checking every --interval seconds (default 30, at least 15), until the
+//     recording stops. Needs the admin's 实时读取 switch on the account.
+//     --json: one JSON
 //     object per line (`entry`, `updated` for a sentence that changed, e.g.
 //     its translation arrived, `stopped` at the end).
 
@@ -49,6 +52,13 @@ function options(args) {
   return opts;
 }
 
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function api(path) {
   const res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${TOKEN}` } });
   if (!res.ok) {
@@ -58,7 +68,7 @@ async function api(path) {
     } catch {
       // not JSON
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
   return res;
 }
@@ -149,7 +159,8 @@ async function live(opts) {
     process.stdout.write(await fetchMeeting(id, opts.json ? "json" : "md"));
     return;
   }
-  const interval = Math.max(2, Number(opts.interval) || 5) * 1000;
+  // The recording page saves every 30 s: polling faster finds nothing new
+  const interval = Math.max(15, Number(opts.interval) || 30) * 1000;
   const seen = new Map(); // id → JSON of what was printed
   let cursor;
   let notLive = 0;
@@ -159,7 +170,9 @@ async function live(opts) {
       const path = `/api/v1/meetings/${encodeURIComponent(id)}${cursor === undefined ? "" : `?since=${cursor}`}`;
       meeting = (await (await api(path)).json()).meeting;
     } catch (error) {
-      // A network hiccup: keep following
+      // Refused (token, access, the meeting gone, daily limit): retrying
+      // can't help, stop. A network hiccup or a server error: keep following
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) throw error;
       console.error(`(${error.message}; retrying)`);
       await sleep(interval);
       continue;

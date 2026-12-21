@@ -2,13 +2,9 @@
 // when configured (shared by every instance), else in this instance's
 // memory (local dev; on Vercel a rough limit per instance).
 
-const memory = new Map<string, { day: string; count: number }>();
+import { redisConfig } from "@/lib/redis";
 
-function redisConfig(): { url: string; token: string } | null {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url, token } : null;
-}
+const memory = new Map<string, { day: string; count: number }>();
 
 // Counts this use; false when the user is already over `limit` today
 export async function withinDailyLimit(name: string, user: string, limit: number): Promise<boolean> {

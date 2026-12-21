@@ -1,17 +1,20 @@
 // Reading a meeting while it is recorded (API + CLI): the recording page's
 // heartbeat makes it live, /api/v1/meetings/live lists it, ?since=<cursor>
 // returns only what was added or changed, the CLI's `meetings live` snapshot
-// and --follow (until the recording stops).
+// and --follow (until the recording stops); reading live needs the admin's
+// 实时读取 switch (with JWT_SECRET: a listed user, refused, then switched on).
 // Plain HTTP against a running server with its own (throwaway) database:
 //
-//   ADMIN_PASSWORD=… node scripts/test-live-api.mjs http://localhost:3002
+//   ADMIN_PASSWORD=… [JWT_SECRET=…] node scripts/test-live-api.mjs http://localhost:3002
 //
 // The admin password session records (as the recording page would) and
 // creates the API token.
 import { spawn } from "child_process";
+import { createHash } from "crypto";
+import { SignJWT } from "jose";
 
 const [base] = process.argv.slice(2);
-const { ADMIN_PASSWORD } = process.env;
+const { ADMIN_PASSWORD, JWT_SECRET } = process.env;
 if (!base || !ADMIN_PASSWORD) {
   console.error("usage: ADMIN_PASSWORD=… node scripts/test-live-api.mjs <baseUrl>");
   process.exit(2);
@@ -24,13 +27,13 @@ const expect = (cond, msg) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const cookies = [];
-async function call(path, { method = "GET", body, token } = {}) {
+async function call(path, { method = "GET", body, token, cookie } = {}) {
   const res = await fetch(base + path, {
     method,
     redirect: "manual",
     headers: {
       ...(body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : { Cookie: cookies.join("; ") }),
+      ...(token ? { Authorization: `Bearer ${token}` } : { Cookie: cookie ?? cookies.join("; ") }),
       Origin: base,
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -109,12 +112,13 @@ let c = await cli(["meetings", "live"]);
 expect(c.code === 0 && c.out.includes("Sentence 3.") && c.out.includes("句子 2"), "CLI snapshot: the live meeting as Markdown");
 
 // --follow --json: prints what's there, then new and changed sentences, then stops
-const follow = cli(["meetings", "live", "--follow", "--json", "--interval", "2"], 30000);
+// (--interval 2 is raised to the 15 s minimum: the page saves every 30 s)
+const follow = cli(["meetings", "live", "--follow", "--json", "--interval", "2"], 70000);
 await sleep(3000);
 await save([entry(4)], true);
-await sleep(2500);
+await sleep(15000);
 await save([entry(4, { translatedText: "句子 4。" })], true);
-await sleep(2500);
+await sleep(15000);
 await save([], false); // recording stopped
 c = await follow;
 const lines = c.out.trim().split("\n").map((l) => JSON.parse(l));
@@ -123,11 +127,60 @@ expect(lines.filter((l) => l.type === "entry").map((l) => l.id).join(",") === "e
 expect(lines.some((l) => l.type === "updated" && l.id === "e4" && l.translatedText === "句子 4。"), "follow: the translation arriving later → updated");
 expect(lines.at(-1)?.type === "stopped" && c.code === 0, "follow: ends when the recording stops");
 
+// --follow on a meeting it may not read: stops at once (no retry loop)
+const t0 = Date.now();
+c = await cli(["meetings", "live", "no-such-meeting-id", "--follow", "--json"], 20000);
+expect(c.code === 1 && /404/.test(c.err) && Date.now() - t0 < 10000, `follow: a refused read (404) ends it, no retrying (${c.err.trim()})`);
+
 // --- stopped ---
 r = await call("/api/v1/meetings/live", { token });
 expect(r.json.meetings.length === 0, "stopped → not listed live");
 c = await cli(["meetings", "live"]);
 expect(c.code === 2 && c.err.includes("No meeting"), "CLI: nothing live → says so, exit 2");
+
+// --- the admin's 实时读取 switch (a listed user signs in with a code) ---
+if (JWT_SECRET) {
+  const enc = (x) => new TextEncoder().encode(x);
+  const email = `live.${Date.now()}@example.com`;
+  const add = await call("/api/admin/users", { method: "POST", body: { email, name: "Live Test" } });
+  expect(add.status === 200, "listed user added");
+  // What /api/auth/send-code hands the browser (scripts/test-accounts.mjs)
+  const otpHash = createHash("sha256").update(`123456${JWT_SECRET}`).digest("hex");
+  const challengeToken = await new SignJWT({ email, otpHash })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(enc(`${JWT_SECRET}:otp-challenge`));
+  const v = await call("/api/auth/verify-code", { method: "POST", body: { code: "123456", challengeToken }, cookie: "" });
+  const userCookie = (v.res.headers.getSetCookie?.() ?? []).map((x) => x.split(";")[0]).find((x) => x.startsWith("auth_token="));
+  expect(!!userCookie, "user signed in");
+  let me = await call("/api/auth/me", { cookie: userCookie });
+  expect(me.json?.liveApi === false, "a user without the switch: /api/auth/me liveApi false (the page sends no heartbeat)");
+  const ut = (await call("/api/tokens", { method: "POST", body: { name: "u" }, cookie: userCookie })).json?.token;
+  const um = (await call("/api/meetings", { method: "POST", body: { settings: {} }, cookie: userCookie })).json?.id;
+  r = await call("/api/v1/meetings/live", { token: ut });
+  expect(r.status === 403 && r.json?.code === "live_not_allowed", "without the switch: /live → 403 live_not_allowed");
+  r = await call(`/api/v1/meetings/${um}?since=0`, { token: ut });
+  expect(r.status === 403, "without the switch: since → 403");
+  r = await call(`/api/v1/meetings/${um}`, { token: ut });
+  expect(r.status === 200, "without the switch: reading the saved meeting still works");
+  c = await new Promise((resolve) => {
+    const p = spawn(process.execPath, ["public/abl.mjs", "meetings", "live", "--follow"], { env: { ...process.env, ABL_TOKEN: ut, ABL_URL: base } });
+    let err = "";
+    p.stderr.on("data", (d) => (err += d));
+    p.on("close", (code) => resolve({ code, err }));
+  });
+  expect(c.code === 1 && c.err.includes("403"), "CLI without the switch: says why and exits");
+  const id2 = add.json?.user?.id;
+  const sw = await call("/api/admin/users", { method: "PATCH", body: { id: id2, liveApi: true } });
+  expect(sw.status === 200 && sw.json?.user?.liveApi === true, "admin switches 实时读取 on");
+  me = await call("/api/auth/me", { cookie: userCookie });
+  expect(me.json?.liveApi === true, "/api/auth/me liveApi true");
+  r = await call("/api/v1/meetings/live", { token: ut });
+  expect(r.status === 200, "with the switch: /live → 200");
+  r = await call(`/api/v1/meetings/${um}?since=0`, { token: ut });
+  expect(r.status === 200, "with the switch: since → 200");
+} else console.log("(JWT_SECRET not set: the 实时读取 switch not tested)");
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

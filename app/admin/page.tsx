@@ -95,6 +95,7 @@ interface User {
   role: "user" | "admin";
   model?: string;
   aiTerms?: boolean;
+  liveApi?: boolean;
   lastLoginAt: string | null;
 }
 
@@ -600,6 +601,21 @@ export default function AdminPage() {
                         data-admin-ai-terms
                       />
                       AI 术语
+                    </label>
+                    <label
+                      className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
+                      title="允许该用户用 API / CLI 读正在录的会议（默认关闭；管理员始终可以）。开通后录音页每 30 秒报一次“正在录”"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={user.liveApi === true}
+                        onChange={(e) =>
+                          patchUser(user, { liveApi: e.target.checked }, `已${e.target.checked ? "开通" : "关闭"}实时读取：${user.name}`)
+                        }
+                        className="size-3.5 accent-foreground"
+                        data-admin-live-api
+                      />
+                      实时读取
                     </label>
                     <select
                       value={user.model || ""}

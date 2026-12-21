@@ -28,6 +28,7 @@ function view(a: Account) {
     role: a.role,
     model: a.model ?? undefined,
     aiTerms: a.aiTerms,
+    liveApi: a.liveApi,
     createdAt: a.createdAt,
     lastLoginAt: a.lastLoginAt,
   };
@@ -67,7 +68,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// PATCH {id, model?, aiTerms?, role?, name?}: only the fields sent.
+// PATCH {id, model?, aiTerms?, liveApi?, role?, name?}: only the fields sent.
 // PATCH {passwordAccount: id}: the admin password signs in to that account
 // (an admin account)
 export async function PATCH(request: NextRequest) {
@@ -98,6 +99,7 @@ export async function PATCH(request: NextRequest) {
     const patch: Parameters<typeof updateAccount>[1] = {};
     if ("model" in body) patch.model = model || null;
     if ("aiTerms" in body) patch.aiTerms = body.aiTerms === true;
+    if ("liveApi" in body) patch.liveApi = body.liveApi === true;
     if ("role" in body) patch.role = body.role === "admin" ? "admin" : "user";
     if ("name" in body && typeof body.name === "string") patch.name = body.name.trim().slice(0, 100);
     const account = await updateAccount(id, patch);

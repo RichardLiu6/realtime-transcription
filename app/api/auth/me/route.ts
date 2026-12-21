@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { canUseAiTerms, emailsOf, getAccount, larkIdOf, sessionAccountId } from "@/lib/accounts";
+import { canUseAiTerms, canUseLiveApi, emailsOf, getAccount, larkIdOf, sessionAccountId } from "@/lib/accounts";
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get("auth_token")?.value;
@@ -25,5 +25,7 @@ export async function GET(request: NextRequest) {
     },
     // Admin-granted features
     aiTerms: await canUseAiTerms(payload),
+    // Reading meetings while recorded: the recording page sends its heartbeat
+    liveApi: await canUseLiveApi(payload),
   });
 }
