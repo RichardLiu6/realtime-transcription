@@ -95,9 +95,9 @@ r = await call(`/api/v1/meetings/live`);
 expect(r.status === 401, "no token → 401");
 
 // --- CLI ---
-const cli = (args, ms = 20000) =>
+const cli = (args, ms = 20000, env = {}) =>
   new Promise((resolve) => {
-    const p = spawn(process.execPath, ["public/abl.mjs", ...args], { env: { ...process.env, ABL_TOKEN: token, ABL_URL: base } });
+    const p = spawn(process.execPath, ["public/abl.mjs", ...args], { env: { ...process.env, ABL_TOKEN: token, ABL_URL: base, ...env } });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d));
@@ -111,9 +111,24 @@ const cli = (args, ms = 20000) =>
 let c = await cli(["meetings", "live"]);
 expect(c.code === 0 && c.out.includes("Sentence 3.") && c.out.includes("句子 2"), "CLI snapshot: the live meeting as Markdown");
 
-// --follow --json: prints what's there, then new and changed sentences, then stops
+// --since: only what changed after a read, as JSON with the new cursor
+c = await cli(["meetings", "live", "--since", String(c1)]);
+const sinceOut = JSON.parse(c.out || "{}");
+expect(c.code === 0 && sinceOut.entries?.map((e) => e.id).join(",") === "e2,e3" && sinceOut.cursor === c2, "CLI --since: the changed and new sentences, new cursor");
+c = await cli(["meetings", "live", "--json"]);
+expect(c.code === 0 && JSON.parse(c.out).cursor === c2, "CLI --json snapshot carries the cursor");
+
+// --follow: off unless ABL_FOLLOW=1 (not in the help or the guide)
+c = await cli(["meetings", "live", "--follow"]);
+expect(c.code === 1 && c.err.includes("--follow is off"), "CLI --follow without ABL_FOLLOW: off, says to read on demand");
+c = await cli(["meetings", "help"]);
+expect(!c.out.includes("--follow"), "the CLI's help doesn't mention --follow");
+r = await call("/llms.txt");
+expect(r.status === 200 && !(await r.res.text()).includes("--follow"), "the agent guide doesn't mention --follow");
+
+// --follow --json (ABL_FOLLOW=1, an admin: polls freely): prints what's there, then new and changed sentences, then stops
 // (--interval 2 is raised to the 15 s minimum: the page saves every 30 s)
-const follow = cli(["meetings", "live", "--follow", "--json", "--interval", "2"], 70000);
+const follow = cli(["meetings", "live", "--follow", "--json", "--interval", "2"], 70000, { ABL_FOLLOW: "1" });
 await sleep(3000);
 await save([entry(4)], true);
 await sleep(15000);
@@ -129,7 +144,7 @@ expect(lines.at(-1)?.type === "stopped" && c.code === 0, "follow: ends when the 
 
 // --follow on a meeting it may not read: stops at once (no retry loop)
 const t0 = Date.now();
-c = await cli(["meetings", "live", "no-such-meeting-id", "--follow", "--json"], 20000);
+c = await cli(["meetings", "live", "no-such-meeting-id", "--follow", "--json"], 20000, { ABL_FOLLOW: "1" });
 expect(c.code === 1 && /404/.test(c.err) && Date.now() - t0 < 10000, `follow: a refused read (404) ends it, no retrying (${c.err.trim()})`);
 
 // --- stopped ---
@@ -165,7 +180,7 @@ if (JWT_SECRET) {
   r = await call(`/api/v1/meetings/${um}`, { token: ut });
   expect(r.status === 200, "without the switch: reading the saved meeting still works");
   c = await new Promise((resolve) => {
-    const p = spawn(process.execPath, ["public/abl.mjs", "meetings", "live", "--follow"], { env: { ...process.env, ABL_TOKEN: ut, ABL_URL: base } });
+    const p = spawn(process.execPath, ["public/abl.mjs", "meetings", "live", "--since", "0"], { env: { ...process.env, ABL_TOKEN: ut, ABL_URL: base } });
     let err = "";
     p.stderr.on("data", (d) => (err += d));
     p.on("close", (code) => resolve({ code, err }));
@@ -180,6 +195,10 @@ if (JWT_SECRET) {
   expect(r.status === 200, "with the switch: /live → 200");
   r = await call(`/api/v1/meetings/${um}?since=0`, { token: ut });
   expect(r.status === 200, "with the switch: since → 200");
+  r = await call(`/api/v1/meetings/${um}?since=0`, { token: ut });
+  expect(r.status === 429 && r.json?.code === "too_frequent", "not an admin: a second since read within 30 s → 429 too_frequent");
+  r = await call(`/api/v1/meetings/${um}`, { token: ut });
+  expect(r.status === 200, "…a full read still works");
 } else console.log("(JWT_SECRET not set: the 实时读取 switch not tested)");
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");

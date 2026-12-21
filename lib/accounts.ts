@@ -233,6 +233,17 @@ export async function liveApiAllowed(accountId: string): Promise<boolean> {
   }
 }
 
+// An admin account (the old admin-password session counts). The database
+// unreadable → no.
+export async function isAdminAccount(accountId: string): Promise<boolean> {
+  if (accountId === "admin") return true;
+  try {
+    return (await getAccount(accountId))?.role === "admin";
+  } catch {
+    return false;
+  }
+}
+
 export async function canUseLiveApi(user: { [claim: string]: unknown }): Promise<boolean> {
   const id = sessionAccountId(user);
   if (user.role === "guest" || !id) return false;

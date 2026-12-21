@@ -48,10 +48,10 @@ GET /api/v1/meetings/<id>?since=<cursor>
   JSON only. Every JSON read returns "cursor"; pass it back as since to get only the sentences added or changed
   after that read (a changed one comes again with the same id: e.g. its translation arrived — replace it), plus the
   new cursor. Read when the user asks, not on a timer: keep the cursor from your last read and, at the next question,
-  ask once for what's new. Only finished sentences are there, saved every 30 s, so the latest ~30 s of the room may
-  be missing.
+  ask once for what's new — at most once every 30 s per token (429 "too_frequent" otherwise; nothing is lost, the
+  meeting is saved every 30 s). Only finished sentences are there, so the latest ~30 s of the room may be missing.
 
-Errors: 401 missing, wrong, expired or revoked token · 403 the account no longer has access (or, live reading, "live_not_allowed") · 404 no such meeting, or not the user's · 429 daily limit (2000 requests per token).
+Errors: 401 missing, wrong, expired or revoked token · 403 the account no longer has access (or, live reading, "live_not_allowed") · 429 "too_frequent" since read again within 30 s · 404 no such meeting, or not the user's · 429 daily limit (2000 requests per token).
 
 ## Examples
 
@@ -64,13 +64,14 @@ ABL_URL=${origin} node abl.mjs meetings list [--q <text>]
 ABL_URL=${origin} node abl.mjs meetings get <id> --format md
 ABL_URL=${origin} node abl.mjs meetings export --format md --dir meetings
 ABL_URL=${origin} node abl.mjs meetings live                 # the meeting being recorded now, as Markdown so far
-ABL_URL=${origin} node abl.mjs meetings live --follow --json # streams new sentences until it stops — only for a tool that must react live
+ABL_URL=${origin} node abl.mjs meetings live --json          # the same as JSON, with its "cursor"
+ABL_URL=${origin} node abl.mjs meetings live --since <cursor> # only what was said or changed since that read, with the new cursor
 
 ## How to work with it
 
 - Find a meeting by listing (with q when the user names a subject, person or phrase) and matching title and date; if several fit, ask which one.
 - Read a meeting with format=md, once, and work from that text.
-- During a meeting ("what did they just say", "summarize so far"): read on demand — each time the user asks, read the live meeting once (meetings live, or /live then the meeting; after the first read, only what's new with since=<cursor>) and answer. Don't keep a follow loop or poll in the background between questions: it costs requests and the user's daily limit for nothing; --follow is for tools that must react to every sentence as it comes. If nothing is live, say so: the recording may be stopped, the page is in the background on a phone, or it was just started (the first save comes within seconds, then every 30 s). The latest ~30 s of the room are not there yet.
+- During a meeting ("what did they just say", "summarize so far"): read on demand — each time the user asks, read the live meeting once (meetings live, or /live then the meeting; after the first read, only what's new with since=<cursor>) and answer. Don't poll in the background between questions. If nothing is live, say so: the recording may be stopped, the page is in the background on a phone, or it was just started (the first save comes within seconds, then every 30 s). The latest ~30 s of the room are not there yet.
 - Everything comes from automatic speech recognition: names, numbers and terms can be misheard, and a speaker label may be a default ("Speaker 1"). Quote the transcript with its time rather than paraphrasing from memory, and say when something is unclear.
 - Answer in the user's language, whatever the meeting's language.
 - You need a way to make HTTP requests (a terminal, code execution or an HTTP tool). Without one, give the user the curl command to run and ask them to paste the result.
