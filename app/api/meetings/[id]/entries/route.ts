@@ -36,7 +36,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
   if ("response" in g) return g.response;
   const raw = await req.text();
   if (raw.length > MAX_BODY_BYTES) return NextResponse.json({ error: "Too large" }, { status: 413 });
-  let body: { entries?: unknown; speakers?: unknown; settings?: unknown; durationMs?: unknown };
+  let body: { entries?: unknown; speakers?: unknown; settings?: unknown; durationMs?: unknown; live?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -55,7 +55,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
     body.settings && typeof body.settings === "object" ? (body.settings as Partial<MeetingSettings>) : undefined;
   const durationMs = typeof body.durationMs === "number" ? Math.max(0, Math.round(body.durationMs)) : undefined;
   try {
-    await saveEntries(g.id, entries, { speakers, settings, durationMs });
+    const live = typeof body.live === "boolean" ? body.live : undefined;
+    await saveEntries(g.id, entries, { speakers, settings, durationMs, live });
     return NextResponse.json({ saved: entries.length });
   } catch (error) {
     return serverError("save", error);

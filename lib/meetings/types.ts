@@ -54,9 +54,14 @@ export interface MeetingSummary {
   entryCount: number;
   recordingCount: number;
   shared: boolean; // shared with the current user (not theirs)
+  // Being recorded right now: the recording page's heartbeat is recent
+  live: boolean;
 }
 
 export interface MeetingDetail extends MeetingSummary {
+  // The meeting's revision: pass it back as ?since= to get only what
+  // changed after this read
+  cursor: number;
   expiresAt: string;
   settings: Partial<MeetingSettings>;
   speakers: SavedSpeaker[];

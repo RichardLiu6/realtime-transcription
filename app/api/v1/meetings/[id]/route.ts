@@ -6,7 +6,9 @@ import { MEETING_ID_PATTERN } from "@/lib/meetings/types";
 import { apiUser } from "@/lib/apiAuth";
 
 // API (personal token): one meeting (owner or shared with), as JSON (with
-// every sentence) or ?format=md / txt
+// every sentence) or ?format=md / txt. While it is being recorded (`live`),
+// ?since=<cursor> (JSON) returns only the sentences added or changed after
+// an earlier read, with the new cursor: poll every few seconds.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const u = await apiUser(req);
   if ("response" in u) return u.response;
@@ -16,9 +18,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   try {
     const access = await accessOf(id, u.email);
     if (!access) return notFound;
-    const meeting = await getMeeting(id, u.email, access);
-    if (!meeting) return notFound;
+    const sinceParam = req.nextUrl.searchParams.get("since");
+    const since = sinceParam === null ? undefined : Number(sinceParam);
+    if (since !== undefined && !(Number.isSafeInteger(since) && since >= 0)) {
+      return NextResponse.json({ error: "since must be a cursor from an earlier read (a whole number ≥ 0)" }, { status: 400 });
+    }
     const format = req.nextUrl.searchParams.get("format");
+    if (since !== undefined && format) {
+      return NextResponse.json({ error: "since works with JSON only (leave out format)" }, { status: 400 });
+    }
+    const meeting = await getMeeting(id, u.email, access, since);
+    if (!meeting) return notFound;
     const headers = { "Cache-Control": "no-store" };
     if (format === "md" || format === "txt") {
       return new NextResponse(format === "md" ? meetingMarkdown(meeting) : meetingText(meeting), {

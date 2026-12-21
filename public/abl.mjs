@@ -11,6 +11,12 @@
 //   node abl.mjs meetings list [--q <text>] [--json]
 //   node abl.mjs meetings get <id> [--format md|txt|json] [--out <file>]
 //   node abl.mjs meetings export [--q <text>] [--format md|txt|json] [--dir <folder>]
+//   node abl.mjs meetings live [<id>] [--follow] [--interval <s>] [--json]
+//     A meeting being recorded right now: a snapshot (Markdown), or with
+//     --follow every sentence as it is said (a few seconds behind; only
+//     finished sentences), until the recording stops. --json: one JSON
+//     object per line (`entry`, `updated` for a sentence that changed, e.g.
+//     its translation arrived, `stopped` at the end).
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -23,6 +29,7 @@ function usage(code = 0) {
   abl meetings list [--q <text>] [--json]
   abl meetings get <id> [--format md|txt|json] [--out <file>]
   abl meetings export [--q <text>] [--format md|txt|json] [--dir <folder>]
+  abl meetings live [<id>] [--follow] [--interval <seconds>] [--json]
 
 Environment: ABL_TOKEN (required), ABL_URL (default ${BASE})`);
   process.exit(code);
@@ -108,6 +115,78 @@ async function exportAll(opts) {
   console.error(`${meetings.length} meeting(s) in ${dir}/`);
 }
 
+// --- Live: a meeting being recorded right now
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function speakerName(meeting, id) {
+  return meeting.speakers?.find((s) => s.id === id)?.label || id || "?";
+}
+
+function line(meeting, e) {
+  const out = [`[${clock(e.startMs)}] ${speakerName(meeting, e.speaker)}${e.language ? ` (${e.language})` : ""}: ${e.originalText}`];
+  if (e.translatedText) out.push(`    → ${e.translatedText}`);
+  for (const [lang, text] of Object.entries(e.translations ?? {})) {
+    if (lang !== e.language) out.push(`    → ${lang}: ${text}`);
+  }
+  return out.join("\n");
+}
+
+async function live(opts) {
+  let id = opts._[0];
+  if (!id) {
+    const { meetings } = await (await api("/api/v1/meetings/live")).json();
+    if (meetings.length === 0) {
+      console.error("No meeting is being recorded right now (yours or shared with you).");
+      process.exit(2);
+    }
+    if (meetings.length > 1) {
+      console.error(`${meetings.length} meetings are being recorded; reading the newest. Pass an id for another:`);
+      for (const m of meetings) console.error(`  ${m.id}  ${m.createdAt.slice(0, 16).replace("T", " ")}  ${m.title || "(untitled)"}  ${m.ownerName}`);
+    }
+    id = meetings[0].id;
+  }
+  if (!opts.follow) {
+    process.stdout.write(await fetchMeeting(id, opts.json ? "json" : "md"));
+    return;
+  }
+  const interval = Math.max(2, Number(opts.interval) || 5) * 1000;
+  const seen = new Map(); // id → JSON of what was printed
+  let cursor;
+  let notLive = 0;
+  for (;;) {
+    let meeting;
+    try {
+      const path = `/api/v1/meetings/${encodeURIComponent(id)}${cursor === undefined ? "" : `?since=${cursor}`}`;
+      meeting = (await (await api(path)).json()).meeting;
+    } catch (error) {
+      // A network hiccup: keep following
+      console.error(`(${error.message}; retrying)`);
+      await sleep(interval);
+      continue;
+    }
+    if (cursor === undefined && !opts.json) {
+      console.log(`# ${meeting.title || "(untitled)"} — ${meeting.live ? "live" : "not being recorded"} (${meeting.id})\n`);
+    }
+    for (const e of meeting.entries) {
+      const json = JSON.stringify(e);
+      if (seen.get(e.id) === json) continue;
+      const updated = seen.has(e.id);
+      seen.set(e.id, json);
+      if (opts.json) console.log(JSON.stringify({ type: updated ? "updated" : "entry", speakerName: speakerName(meeting, e.speaker), ...e }));
+      else console.log(updated ? `${line(meeting, e)}    (updated)` : line(meeting, e));
+    }
+    cursor = meeting.cursor;
+    // Stopped (or the page went quiet): two reads in a row not live
+    notLive = meeting.live ? 0 : notLive + 1;
+    if (notLive >= 2) {
+      if (opts.json) console.log(JSON.stringify({ type: "stopped", id }));
+      else console.error("\nThe recording has stopped.");
+      return;
+    }
+    await sleep(interval);
+  }
+}
+
 const [group, command, ...rest] = process.argv.slice(2);
 if (!group || group === "help" || group === "--help" || group === "-h") usage(0);
 if (!TOKEN) {
@@ -116,7 +195,7 @@ if (!TOKEN) {
 }
 if (group !== "meetings") usage(1);
 const opts = options(rest);
-const run = { list, get, export: exportAll }[command];
+const run = { list, get, export: exportAll, live }[command];
 if (!run) usage(1);
 run(opts).catch((error) => {
   console.error(error.message);
