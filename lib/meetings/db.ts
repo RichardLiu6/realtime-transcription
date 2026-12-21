@@ -171,6 +171,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   last_login_at timestamptz,
   last_lark_login_at timestamptz
 );
+-- Who may read their meetings while recorded: switched on per account by an admin
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS live_api boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS account_logins (
   kind text NOT NULL,
   value text NOT NULL,

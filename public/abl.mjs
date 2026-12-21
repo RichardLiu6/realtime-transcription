@@ -11,12 +11,12 @@
 //   node abl.mjs meetings list [--q <text>] [--json]
 //   node abl.mjs meetings get <id> [--format md|txt|json] [--out <file>]
 //   node abl.mjs meetings export [--q <text>] [--format md|txt|json] [--dir <folder>]
-//   node abl.mjs meetings live [<id>] [--follow] [--interval <s>] [--json]
-//     A meeting being recorded right now: a snapshot (Markdown), or with
-//     --follow every sentence as it is said (a few seconds behind; only
-//     finished sentences), until the recording stops. --json: one JSON
-//     object per line (`entry`, `updated` for a sentence that changed, e.g.
-//     its translation arrived, `stopped` at the end).
+//   node abl.mjs meetings live [<id>] [--json] [--since <cursor>]
+//     A meeting being recorded right now, read when you need it: what was
+//     said so far (Markdown; --json: with its "cursor"), or with --since
+//     only the sentences added or changed after an earlier read (JSON, with
+//     the new cursor). Only finished sentences, saved every 30 s. Needs the
+//     admin's 实时读取 switch on the account.
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -29,7 +29,7 @@ function usage(code = 0) {
   abl meetings list [--q <text>] [--json]
   abl meetings get <id> [--format md|txt|json] [--out <file>]
   abl meetings export [--q <text>] [--format md|txt|json] [--dir <folder>]
-  abl meetings live [<id>] [--follow] [--interval <seconds>] [--json]
+  abl meetings live [<id>] [--json] [--since <cursor>]
 
 Environment: ABL_TOKEN (required), ABL_URL (default ${BASE})`);
   process.exit(code);
@@ -49,6 +49,13 @@ function options(args) {
   return opts;
 }
 
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function api(path) {
   const res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${TOKEN}` } });
   if (!res.ok) {
@@ -58,7 +65,7 @@ async function api(path) {
     } catch {
       // not JSON
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
   return res;
 }
@@ -145,11 +152,25 @@ async function live(opts) {
     }
     id = meetings[0].id;
   }
+  if (opts.since !== undefined && !opts.follow) {
+    if (!/^\d+$/.test(String(opts.since))) usage(1);
+    const { meeting } = await (await api(`/api/v1/meetings/${encodeURIComponent(id)}?since=${opts.since}`)).json();
+    console.log(JSON.stringify(meeting, null, 2));
+    return;
+  }
   if (!opts.follow) {
     process.stdout.write(await fetchMeeting(id, opts.json ? "json" : "md"));
     return;
   }
-  const interval = Math.max(2, Number(opts.interval) || 5) * 1000;
+  // Not documented, off by default (owner's call 2026-12-21: read on demand).
+  // ABL_FOLLOW=1 turns it on; the server lets only admin accounts read
+  // changes more often than every 30 s.
+  if (process.env.ABL_FOLLOW !== "1") {
+    console.error("--follow is off. Read on demand instead: meetings live, then meetings live --since <cursor>.");
+    process.exit(1);
+  }
+  // The recording page saves every 30 s: polling faster finds nothing new
+  const interval = Math.max(15, Number(opts.interval) || 30) * 1000;
   const seen = new Map(); // id → JSON of what was printed
   let cursor;
   let notLive = 0;
@@ -159,7 +180,9 @@ async function live(opts) {
       const path = `/api/v1/meetings/${encodeURIComponent(id)}${cursor === undefined ? "" : `?since=${cursor}`}`;
       meeting = (await (await api(path)).json()).meeting;
     } catch (error) {
-      // A network hiccup: keep following
+      // Refused (token, access, the meeting gone, daily limit): retrying
+      // can't help, stop. A network hiccup or a server error: keep following
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) throw error;
       console.error(`(${error.message}; retrying)`);
       await sleep(interval);
       continue;

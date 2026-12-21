@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { meetingsAvailable } from "@/lib/meetings/db";
 import { sonioxUsageAvailable, syncSonioxUsage } from "@/lib/sonioxUsage";
+import { flushUsage } from "@/lib/usage";
 
 // Daily (vercel.json cron): copy Soniox's usage logs, which only reach 91
 // days back, so per-user transcription cost stays available. Vercel sends
@@ -10,6 +11,9 @@ export async function GET(req: NextRequest) {
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Translation usage still adding up in Redis (lib/usage.ts): written daily
+  // at the latest
+  await flushUsage();
   if (!meetingsAvailable() || !sonioxUsageAvailable()) return NextResponse.json({ synced: false });
   try {
     return NextResponse.json({ synced: true, syncedTo: await syncSonioxUsage() });

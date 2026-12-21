@@ -75,9 +75,10 @@ interface SummaryRow {
   live: boolean;
 }
 
-// Being recorded right now: the recording page sends a heartbeat at least
-// every 15 s while it records (useMeetingAutosave) and clears it on stop
-export const LIVE_SECONDS = 45;
+// Being recorded right now: the recording page of an account allowed to read
+// it live sends a heartbeat at least every 30 s while it records
+// (useMeetingAutosave) and clears it on stop
+export const LIVE_SECONDS = 75;
 const LIVE_COLUMN = `(m.live_at IS NOT NULL AND m.live_at > now() - make_interval(secs => ${LIVE_SECONDS})) AS live`;
 
 // Who owns it, for "shared by …": the account's name and an email it signs in with

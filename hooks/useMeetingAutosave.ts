@@ -6,20 +6,25 @@ import { toSavedEntry, type MeetingSettings } from "@/lib/meetings/types";
 import type { RecordingsMode } from "@/hooks/useMeetingRecorder";
 import { isNativeApp } from "@/lib/native/stt";
 import { getLocale } from "@/lib/i18n";
+import { useLiveApiAllowed } from "@/lib/useAiTerms";
 
 // Saved meetings, text part: a meeting is created when a recording starts
-// (the recorder needs its id) and every 3 s the finalized sentences that
+// (the recorder needs its id) and every 30 s the finalized sentences that
 // changed since the last save go to the server with the speakers, settings
 // and duration. 新会议 (cleared transcript) ends it; the next recording
 // starts a new one. Stop/start within a meeting continues the same one.
 
-const SAVE_INTERVAL_MS = 3000;
-// While recording, a save goes out at least this often even when nothing
-// changed: the meeting's "live" heartbeat, so the API / CLI know it is being
-// recorded (the server counts it live for 45 s after the last one). In the
-// mobile app a page suspended in the background sends none: the meeting
-// reads as not live until the page is back, its sentences still arrive.
-const HEARTBEAT_MS = 15_000;
+// 30 s, not 3 s (owner's call 2026-12-21: fewer database writes). Hiding the
+// tab, stopping and leaving the page still save at once, so only a crash can
+// lose up to this much.
+const SAVE_INTERVAL_MS = 30_000;
+// Accounts allowed to read their meetings while recorded (admin switch, see
+// canUseLiveApi) also send the "live" heartbeat: a save at least this often
+// while recording even when nothing changed, so the API / CLI know it is
+// being recorded (the server counts it live for 75 s after the last one).
+// Others send none. In the mobile app a page suspended in the background
+// sends none: the meeting reads as not live until the page is back.
+const HEARTBEAT_MS = SAVE_INTERVAL_MS;
 const MAX_ENTRIES_PER_SAVE = 200;
 // An untitled meeting gets a title written from its opening, once: after
 // this much of it, or when the recording stops with a few sentences saved
@@ -55,8 +60,9 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
       .catch(() => {});
   }, []);
 
-  const latest = useRef({ entries, speakers, settings, recording });
-  latest.current = { entries, speakers, settings, recording };
+  const liveAllowed = useLiveApiAllowed();
+  const latest = useRef({ entries, speakers, settings, recording, liveAllowed });
+  latest.current = { entries, speakers, settings, recording, liveAllowed };
   const titleAsked = useRef(new Set<string>());
   const creating = useRef(false);
 
@@ -117,7 +123,9 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
   const save = useCallback(
     async (id: string, keepalive = false) => {
       if (busy.current) return;
-      const { entries: current, speakers: sp, settings: st, recording: live } = latest.current;
+      const { entries: current, speakers: sp, settings: st, recording, liveAllowed: allowed } = latest.current;
+      // Only an account allowed to read it live says it is being recorded
+      const live = recording && allowed;
       // Cleared by 新会议, or nothing said yet: no sentences or speakers to
       // save (an empty speaker list must not overwrite the saved one) — only
       // the live heartbeat / its end
@@ -187,6 +195,9 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
     lastSaved.current = 0;
     sentLive.current = false;
     const timer = setInterval(() => save(meetingId), SAVE_INTERVAL_MS);
+    // The first heartbeat now rather than in 30 s (nothing is sent when
+    // there is nothing to say)
+    const first = setTimeout(() => save(meetingId), 2000);
     // Closing or reloading the tab: send what's left (small bodies only)
     const onHide = () => {
       if (document.visibilityState === "hidden") save(meetingId, true);
@@ -194,13 +205,14 @@ export function useMeetingAutosave({ entries, speakers, settings, recording }: O
     document.addEventListener("visibilitychange", onHide);
     return () => {
       clearInterval(timer);
+      clearTimeout(first);
       document.removeEventListener("visibilitychange", onHide);
       // Leaving the page (in-app navigation): the last changes
       save(meetingId);
     };
   }, [meetingId, save]);
 
-  // Recording stopped: save the last sentences now rather than in 3 s
+  // Recording stopped: save the last sentences now rather than in 30 s
   useEffect(() => {
     if (!recording && meetingId) {
       const t = setTimeout(() => {
