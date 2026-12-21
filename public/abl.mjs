@@ -12,7 +12,9 @@
 //   node abl.mjs meetings get <id> [--format md|txt|json] [--out <file>]
 //   node abl.mjs meetings export [--q <text>] [--format md|txt|json] [--dir <folder>]
 //   node abl.mjs meetings live [<id>] [--follow] [--interval <s>] [--json]
-//     A meeting being recorded right now: a snapshot (Markdown), or with
+//     A meeting being recorded right now: a snapshot (Markdown) — run it
+//     whenever you need what was said so far — or, for a tool that must
+//     react to every sentence, with
 //     --follow its sentences as they are saved (the recording page saves
 //     every 30 s, so up to about a minute behind; only finished sentences),
 //     checking every --interval seconds (default 30, at least 15), until the
