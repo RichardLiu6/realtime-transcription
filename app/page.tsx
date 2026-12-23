@@ -740,6 +740,7 @@ export default function Home() {
               languageA={languageA}
               targetLangs={targetLangs}
               onStart={handleStart}
+              onRenameSpeaker={handleRenameSpeaker}
               onReassignSpeaker={reassignSpeaker}
             />
           ) : (

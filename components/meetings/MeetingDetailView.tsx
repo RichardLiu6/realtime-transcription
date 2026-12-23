@@ -8,7 +8,9 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useLanguageName, useLocale, useT } from "@/lib/i18n";
 import { useStoredState } from "@/lib/useStoredState";
 import { triggerBilingualDownload } from "@/lib/exportBilingual";
-import { FALLBACK_SPEAKER_COLOR, speakerDisplayName } from "@/hooks/useSpeakerManager";
+import { FALLBACK_SPEAKER_COLOR, nextSpeakerColor, speakerDisplayName } from "@/hooks/useSpeakerManager";
+import { defaultSpeakerLabel } from "@/hooks/useSonioxTranscription";
+import ReassignSentence, { type SpeakerOption } from "@/components/ReassignSentence";
 import { formatClock, formatDate, formatDateTime } from "@/lib/meetings/format";
 import { fromSavedEntry, type MeetingDetail, type SavedEntry, type SavedSpeaker } from "@/lib/meetings/types";
 import BackfillTranslation from "@/components/meetings/BackfillTranslation";
@@ -291,6 +293,45 @@ export default function MeetingDetailView({ id, inApp = false, onBack, onDeleted
       .catch(() => {});
   };
 
+  // One sentence to another (or a new) speaker, as on the recording page.
+  // One at a time: each save sends the whole speaker list
+  const speakerOptions = useMemo<SpeakerOption[]>(
+    () => (meeting?.speakers ?? []).map((s) => ({ id: s.id, name: nameOf(s.id), color: s.color })),
+    [meeting, nameOf]
+  );
+  const [reassigning, setReassigning] = useState(false);
+  const [reassignFailed, setReassignFailed] = useState(false);
+  const reassign = async (entryId: string, speakerId: string) => {
+    const entry = entries.find((e) => e.id === entryId);
+    if (!meeting || !entry || reassigning) return;
+    const moved = { ...entry, speaker: speakerId };
+    const nextEntries = entries.map((e) => (e.id === entryId ? moved : e));
+    const present = new Set(nextEntries.map((e) => e.speaker));
+    // A speaker added by hand goes away with its last sentence
+    const nextSpeakers = meeting.speakers.filter((s) => !/:new\d+$/.test(s.id) || present.has(s.id));
+    if (!nextSpeakers.some((s) => s.id === speakerId)) {
+      nextSpeakers.push({ id: speakerId, label: defaultSpeakerLabel(speakerId), color: nextSpeakerColor(nextSpeakers) });
+    }
+    setReassigning(true);
+    setReassignFailed(false);
+    try {
+      const r = await fetch(`/api/meetings/${id}/entries`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries: [moved], speakers: nextSpeakers }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      setMeeting((m) =>
+        m && { ...m, speakers: nextSpeakers, entries: m.entries.map((e) => (e.id === entryId ? { ...e, speaker: speakerId } : e)) }
+      );
+    } catch (error) {
+      console.error("[meeting] changing the speaker failed:", error);
+      setReassignFailed(true);
+    } finally {
+      setReassigning(false);
+    }
+  };
+
   const [summarizing, setSummarizing] = useState(false);
   const [summaryFailed, setSummaryFailed] = useState(false);
   const summarize = async () => {
@@ -506,6 +547,8 @@ export default function MeetingDetailView({ id, inApp = false, onBack, onDeleted
     ) : null;
 
   const transcriptList = (compact: boolean) => (
+    <>
+    {reassignFailed && <p role="alert" className="mb-2 text-xs text-red-700">{t("reassign_failed")}</p>}
     <ol className={compact ? "divide-y divide-border" : "divide-y divide-border rounded-md border border-border"} data-meeting-transcript>
       {entries.map((e) => (
         <Sentence
@@ -521,9 +564,15 @@ export default function MeetingDetailView({ id, inApp = false, onBack, onDeleted
           onPlay={() => playFrom(e.startMs)}
           playLabel={t("meeting_play_here")}
           compact={compact}
+          reassign={
+            meeting.isOwner ? (
+              <ReassignSentence entryId={e.id} speaker={e.speaker} speakerOptions={speakerOptions} onReassign={reassign} />
+            ) : null
+          }
         />
       ))}
     </ol>
+    </>
   );
 
   const summaryBlock = (
@@ -867,6 +916,7 @@ function Sentence({
   onPlay,
   playLabel,
   compact = false,
+  reassign,
 }: {
   entry: SavedEntry;
   speakerName: string;
@@ -880,6 +930,8 @@ function Sentence({
   playLabel: string;
   // Phone: speaker and time on one line above the full-width text
   compact?: boolean;
+  // Owner: the button that moves this sentence to another speaker
+  reassign?: React.ReactNode;
 }) {
   if (compact) {
     return (
@@ -887,7 +939,7 @@ function Sentence({
         id={`entry-${entry.id}`}
         data-entry={entry.id}
         data-current={current || undefined}
-        className={`-mx-4 px-4 py-3 ${current ? "bg-amber-50" : ""}`}
+        className={`group -mx-4 px-4 py-3 ${current ? "bg-amber-50" : ""}`}
       >
         <div className="flex items-center gap-2">
           <span className="truncate text-xs font-semibold" style={{ color }}>
@@ -907,6 +959,7 @@ function Sentence({
           ) : (
             <span className="text-xs tabular-nums text-gray-500">{formatClock(entry.startMs)}</span>
           )}
+          {reassign}
         </div>
         <SentenceText entry={entry} showOriginal={showOriginal} langs={langs} langName={langName} />
       </li>
@@ -917,7 +970,7 @@ function Sentence({
       id={`entry-${entry.id}`}
       data-entry={entry.id}
       data-current={current || undefined}
-      className={`flex gap-3 px-3 py-2.5 ${current ? "bg-amber-50" : ""}`}
+      className={`group flex gap-3 px-3 py-2.5 ${current ? "bg-amber-50" : ""}`}
     >
       {canPlay ? (
         <button
@@ -935,8 +988,9 @@ function Sentence({
         <span className="h-6 shrink-0 px-1 text-xs leading-6 tabular-nums text-gray-600">{formatClock(entry.startMs)}</span>
       )}
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium" style={{ color }}>
-          {speakerName}
+        <div className="flex items-center gap-1 text-xs font-medium">
+          <span style={{ color }}>{speakerName}</span>
+          {reassign}
         </div>
         <SentenceText entry={entry} showOriginal={showOriginal} langs={langs} langName={langName} />
       </div>
