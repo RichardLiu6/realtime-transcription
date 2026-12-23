@@ -49,6 +49,13 @@ export function newSpeakerId(forSpeaker: string, existing: Iterable<string>): st
   return `${recording}:new${max + 1}`;
 }
 
+// First free color: a merged-away speaker leaves a gap, and filling it by
+// count would give two speakers the same color
+export function nextSpeakerColor(speakers: Iterable<{ color: string }>): string {
+  const colors = Array.from(speakers, (s) => s.color);
+  return SPEAKER_COLORS.find((c) => !colors.includes(c)) ?? SPEAKER_COLORS[colors.length % SPEAKER_COLORS.length];
+}
+
 export function useSpeakerManager() {
   const [speakers, setSpeakers] = useState<Map<string, SpeakerInfo>>(
     new Map()
@@ -58,16 +65,10 @@ export function useSpeakerManager() {
     setSpeakers((prev) => {
       if (prev.has(speakerId)) return prev;
       const next = new Map(prev);
-      const index = next.size;
-      // First free color: a merged-away speaker leaves a gap, and filling
-      // it by count would give two speakers the same color
-      const used = new Set(Array.from(prev.values(), (s) => s.color));
       next.set(speakerId, {
         id: speakerId,
         label: label ?? defaultSpeakerLabel(speakerId),
-        color:
-          SPEAKER_COLORS.find((c) => !used.has(c)) ??
-          SPEAKER_COLORS[index % SPEAKER_COLORS.length],
+        color: nextSpeakerColor(prev.values()),
         wordCount: 0,
       });
       return next;

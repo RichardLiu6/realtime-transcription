@@ -1,14 +1,16 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ReadyCard from "@/components/ReadyCard";
 import { SONIOX_LANGUAGES, type BilingualEntry, type SpeakerInfo } from "@/types/bilingual";
 import { useLanguageName, useT } from "@/lib/i18n";
+import { useFollowLatest } from "@/lib/useFollowLatest";
 import { useStoredState } from "@/lib/useStoredState";
 import { sameText, sentenceIn } from "@/lib/meetingLanguages";
 import { FALLBACK_SPEAKER_COLOR, speakerDisplayName } from "@/hooks/useSpeakerManager";
+import SpeakerName from "@/components/SpeakerName";
 import ReassignSentence, { type SpeakerOption } from "@/components/ReassignSentence";
 
 interface PresentationPanelProps {
@@ -26,6 +28,8 @@ interface PresentationPanelProps {
   viewer?: boolean;
   // One sentence to another (or a new) speaker; not for viewers
   onReassignSpeaker?: (entryId: string, speakerId: string) => void;
+  // Click a name to rename the speaker everywhere; not for viewers
+  onRenameSpeaker?: (speakerId: string, newLabel: string) => void;
 }
 
 // Below this width per column (原文 + one per language, plus the # column)
@@ -136,12 +140,33 @@ interface RowProps {
   finalOnly: boolean;
   speakerOptions?: SpeakerOption[];
   onReassign?: (entryId: string, speakerId: string) => void;
+  onRename?: (speakerId: string, newLabel: string) => void;
 }
 
 // The per-sentence speaker fix, for a finished sentence on the host's page
 function Reassign({ entry, speakerOptions, onReassign }: Pick<RowProps, "entry" | "speakerOptions" | "onReassign">) {
   if (!entry.isFinal || !onReassign || !speakerOptions) return null;
   return <ReassignSentence entryId={entry.id} speaker={entry.speaker} speakerOptions={speakerOptions} onReassign={onReassign} />;
+}
+
+// The speaker's name; on the host's page a click renames them
+function Name({
+  entry,
+  speakerName,
+  speakerColor,
+  speakerOptions,
+  onRename,
+}: Pick<RowProps, "entry" | "speakerName" | "speakerColor" | "speakerOptions" | "onRename">) {
+  if (!onRename) return speakerName;
+  return (
+    <SpeakerName
+      speakerId={entry.speaker}
+      name={speakerName}
+      color={speakerColor}
+      speakerOptions={speakerOptions ?? []}
+      onRename={onRename}
+    />
+  );
 }
 
 // Memoized: while someone is speaking only the live row re-renders
@@ -156,6 +181,7 @@ const Row = memo(function Row({
   finalOnly,
   speakerOptions,
   onReassign,
+  onRename,
 }: RowProps) {
   return (
     <tr
@@ -166,7 +192,13 @@ const Row = memo(function Row({
         {/* Who said it, in their color (same source as the speaker panel) */}
         {speakerChange && (
           <div data-speaker className="mb-0.5 break-words text-xs font-medium" style={{ color: speakerColor }}>
-            {speakerName}
+            <Name
+              entry={entry}
+              speakerName={speakerName}
+              speakerColor={speakerColor}
+              speakerOptions={speakerOptions}
+              onRename={onRename}
+            />
           </div>
         )}
         <div className="flex items-center gap-1.5 text-xs tabular-nums">
@@ -211,6 +243,7 @@ const Card = memo(function Card({
   filter,
   speakerOptions,
   onReassign,
+  onRename,
 }: CardProps) {
   const t = useT();
   const langName = useLanguageName();
@@ -227,7 +260,13 @@ const Card = memo(function Card({
       {speakerChange && (
         <div className="mb-1 flex items-center gap-2 text-xs">
           <span data-speaker className="font-semibold" style={{ color: speakerColor }}>
-            {speakerName}
+            <Name
+              entry={entry}
+              speakerName={speakerName}
+              speakerColor={speakerColor}
+              speakerOptions={speakerOptions}
+              onRename={onRename}
+            />
           </span>
           <span className="tabular-nums text-muted-foreground">#{index + 1}</span>
           <LanguageChip code={entry.language} />
@@ -291,12 +330,13 @@ function PresentationPanel({
   showOriginal = true,
   viewer = false,
   onReassignSpeaker,
+  onRenameSpeaker,
 }: PresentationPanelProps) {
   const t = useT();
   const langName = useLanguageName();
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [isAtBottom, setIsAtBottom] = useState(true);
+  const { following, follow, toLatest, onScroll } = useFollowLatest(scrollRef);
   const [width, setWidth] = useState(0);
   const [storedFilter, setFilter] = useStoredState("multiFilter", FILTER_ALL, isString);
   // A language that is no longer a column falls back to everything; a
@@ -323,34 +363,16 @@ function PresentationPanel({
   const narrow = width > 0 && width < columns * MIN_COLUMN_WIDTH + INDEX_COLUMN_WIDTH;
   const cards = filter !== FILTER_ALL || layout === "cards" || (layout === "auto" && narrow);
 
+  // Follow new text, once per frame. Not while text in the panel is
+  // selected: someone is reading or copying it
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const handleScroll = () => {
-      setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
-    };
-    el.addEventListener("scroll", handleScroll, { passive: true });
-    return () => el.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  // Follow new text (instant, once per frame — a smooth scroll restarted on
-  // every update stutters). Not while text in the panel is selected: someone
-  // is reading or copying it
-  useEffect(() => {
-    if (!isAtBottom) return;
-    const el = scrollRef.current;
-    if (!el) return;
     const frame = requestAnimationFrame(() => {
       const selection = document.getSelection();
-      if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return;
-      el.scrollTop = el.scrollHeight;
+      if (selection && !selection.isCollapsed && scrollRef.current?.contains(selection.anchorNode)) return;
+      follow();
     });
     return () => cancelAnimationFrame(frame);
-  }, [entries, isAtBottom, cards, filter, finalOnly]);
-
-  const scrollToBottom = useCallback(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, []);
+  }, [entries, cards, filter, finalOnly, follow]);
 
   // Rows with visible content (live rows appear once text arrives; none
   // with complete sentences only)
@@ -358,8 +380,8 @@ function PresentationPanel({
   // Scrolled up to read: how many sentences arrived since (the page holds
   // still meanwhile; the button says there is more)
   const [rowsWhenLeft, setRowsWhenLeft] = useState<number | null>(null);
-  if (!isAtBottom && rowsWhenLeft === null) setRowsWhenLeft(rows.length);
-  if (isAtBottom && rowsWhenLeft !== null) setRowsWhenLeft(null);
+  if (!following && rowsWhenLeft === null) setRowsWhenLeft(rows.length);
+  if (following && rowsWhenLeft !== null) setRowsWhenLeft(null);
   const newRows = rowsWhenLeft === null ? 0 : Math.max(0, rows.length - rowsWhenLeft);
   // Everyone the sentence fix can move a sentence to (stable for the memoized rows)
   const speakerOptions = useMemo<SpeakerOption[] | undefined>(
@@ -447,7 +469,7 @@ function PresentationPanel({
         </div>
       )}
 
-      <div ref={scrollRef} role="log" aria-live="polite" className="flex-1 overflow-auto">
+      <div ref={scrollRef} onScroll={onScroll} role="log" aria-live="polite" className="flex-1 overflow-auto">
         {rows.length === 0 ? (
           <div className="flex min-h-full items-center justify-center px-4 py-6">
             {viewer ? (
@@ -479,6 +501,7 @@ function PresentationPanel({
                 filter={filter}
                 speakerOptions={speakerOptions}
                 onReassign={onReassignSpeaker}
+                onRename={onRenameSpeaker}
                 {...speakerOf(entry)}
               />
             ))}
@@ -516,6 +539,7 @@ function PresentationPanel({
                   showOriginal={showOriginal}
                   speakerOptions={speakerOptions}
                   onReassign={onReassignSpeaker}
+                  onRename={onRenameSpeaker}
                   {...speakerOf(entry)}
                 />
               ))}
@@ -526,12 +550,12 @@ function PresentationPanel({
 
       {/* Scrolled up to read: a way back to the live sentence, with how
           much was said meanwhile */}
-      {!isAtBottom &&
+      {!following &&
         rows.length > 0 &&
         (newRows > 0 ? (
           <button
             type="button"
-            onClick={scrollToBottom}
+            onClick={toLatest}
             data-new-rows={newRows}
             aria-label={`${t("scroll_to_latest")} (${t("new_items", { count: newRows })})`}
             className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-foreground px-3 py-1.5 text-xs font-medium text-background shadow-lg hover:bg-foreground/90"
@@ -542,7 +566,7 @@ function PresentationPanel({
           <Button
             variant="ghost"
             size="icon-sm"
-            onClick={scrollToBottom}
+            onClick={toLatest}
             aria-label={t("scroll_to_latest")}
             data-scroll-latest
             className="absolute bottom-4 right-4 z-20 rounded-full bg-zinc-500/30 text-white shadow-lg backdrop-blur-sm hover:bg-zinc-600/80 hover:text-white"
