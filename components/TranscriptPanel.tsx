@@ -8,6 +8,7 @@ import ReadyCard from "@/components/ReadyCard";
 import { SpeakerNameEditor } from "@/components/SpeakerName";
 import ReassignSentence, { type SpeakerOption } from "@/components/ReassignSentence";
 import { useT } from "@/lib/i18n";
+import { useFollowLatest } from "@/lib/useFollowLatest";
 import { FALLBACK_SPEAKER_COLOR, speakerDisplayName } from "@/hooks/useSpeakerManager";
 
 function getLanguageLabel(code: string): string {
@@ -182,17 +183,10 @@ function TranscriptPanel({
 }: TranscriptPanelProps) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
-  const [isAtBottom, setIsAtBottom] = useState(true);
+  const { following, follow, toLatest, onScroll } = useFollowLatest(containerRef);
   const [editingSpeakerEntryId, setEditingSpeakerEntryId] = useState<
     string | null
   >(null);
-
-  const scrollToBottom = useCallback(() => {
-    const el = containerRef.current;
-    if (el) {
-      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-    }
-  }, []);
 
   const handleStartEdit = useCallback((entryId: string) => {
     setEditingSpeakerEntryId(entryId);
@@ -201,30 +195,11 @@ function TranscriptPanel({
     setEditingSpeakerEntryId(null);
   }, []);
 
+  // Follow new text, once per frame
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const handleScroll = () => {
-      const threshold = 60;
-      const atBottom =
-        el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
-      setIsAtBottom(atBottom);
-    };
-    el.addEventListener("scroll", handleScroll, { passive: true });
-    return () => el.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  // Follow new text. Jump instantly (once per frame): restarting a smooth
-  // scroll animation on every token update is what made the view stutter.
-  useEffect(() => {
-    if (!isAtBottom) return;
-    const el = containerRef.current;
-    if (!el) return;
-    const frame = requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight;
-    });
+    const frame = requestAnimationFrame(follow);
     return () => cancelAnimationFrame(frame);
-  }, [entries, currentInterim, isAtBottom]);
+  }, [entries, currentInterim, follow]);
 
   // Names and colors come from SpeakerInfo — the same source as the
   // speaker panel, so a person looks the same everywhere
@@ -245,6 +220,7 @@ function TranscriptPanel({
     <div className="relative flex flex-1 flex-col overflow-hidden bg-white">
       <div
         ref={containerRef}
+        onScroll={onScroll}
         role="log"
         aria-live="polite"
         className="transcript-scroll flex-1 overflow-y-auto px-5 py-4"
@@ -324,11 +300,11 @@ function TranscriptPanel({
       )}
 
       {/* Scroll-to-bottom button */}
-      {!isAtBottom && (
+      {!following && (
         <Button
           variant="ghost"
           size="icon-sm"
-          onClick={scrollToBottom}
+          onClick={toLatest}
           aria-label={t("scroll_to_latest")}
           data-scroll-latest
             className="absolute bottom-4 right-4 z-20 rounded-full bg-zinc-500/30 text-white shadow-lg backdrop-blur-sm hover:bg-zinc-600/80 hover:text-white"

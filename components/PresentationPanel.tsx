@@ -1,11 +1,12 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ReadyCard from "@/components/ReadyCard";
 import { SONIOX_LANGUAGES, type BilingualEntry, type SpeakerInfo } from "@/types/bilingual";
 import { useLanguageName, useT } from "@/lib/i18n";
+import { useFollowLatest } from "@/lib/useFollowLatest";
 import { useStoredState } from "@/lib/useStoredState";
 import { sameText, sentenceIn } from "@/lib/meetingLanguages";
 import { FALLBACK_SPEAKER_COLOR, speakerDisplayName } from "@/hooks/useSpeakerManager";
@@ -335,7 +336,7 @@ function PresentationPanel({
   const langName = useLanguageName();
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [isAtBottom, setIsAtBottom] = useState(true);
+  const { following, follow, toLatest, onScroll } = useFollowLatest(scrollRef);
   const [width, setWidth] = useState(0);
   const [storedFilter, setFilter] = useStoredState("multiFilter", FILTER_ALL, isString);
   // A language that is no longer a column falls back to everything; a
@@ -362,34 +363,16 @@ function PresentationPanel({
   const narrow = width > 0 && width < columns * MIN_COLUMN_WIDTH + INDEX_COLUMN_WIDTH;
   const cards = filter !== FILTER_ALL || layout === "cards" || (layout === "auto" && narrow);
 
+  // Follow new text, once per frame. Not while text in the panel is
+  // selected: someone is reading or copying it
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const handleScroll = () => {
-      setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60);
-    };
-    el.addEventListener("scroll", handleScroll, { passive: true });
-    return () => el.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  // Follow new text (instant, once per frame — a smooth scroll restarted on
-  // every update stutters). Not while text in the panel is selected: someone
-  // is reading or copying it
-  useEffect(() => {
-    if (!isAtBottom) return;
-    const el = scrollRef.current;
-    if (!el) return;
     const frame = requestAnimationFrame(() => {
       const selection = document.getSelection();
-      if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return;
-      el.scrollTop = el.scrollHeight;
+      if (selection && !selection.isCollapsed && scrollRef.current?.contains(selection.anchorNode)) return;
+      follow();
     });
     return () => cancelAnimationFrame(frame);
-  }, [entries, isAtBottom, cards, filter, finalOnly]);
-
-  const scrollToBottom = useCallback(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, []);
+  }, [entries, cards, filter, finalOnly, follow]);
 
   // Rows with visible content (live rows appear once text arrives; none
   // with complete sentences only)
@@ -397,8 +380,8 @@ function PresentationPanel({
   // Scrolled up to read: how many sentences arrived since (the page holds
   // still meanwhile; the button says there is more)
   const [rowsWhenLeft, setRowsWhenLeft] = useState<number | null>(null);
-  if (!isAtBottom && rowsWhenLeft === null) setRowsWhenLeft(rows.length);
-  if (isAtBottom && rowsWhenLeft !== null) setRowsWhenLeft(null);
+  if (!following && rowsWhenLeft === null) setRowsWhenLeft(rows.length);
+  if (following && rowsWhenLeft !== null) setRowsWhenLeft(null);
   const newRows = rowsWhenLeft === null ? 0 : Math.max(0, rows.length - rowsWhenLeft);
   // Everyone the sentence fix can move a sentence to (stable for the memoized rows)
   const speakerOptions = useMemo<SpeakerOption[] | undefined>(
@@ -486,7 +469,7 @@ function PresentationPanel({
         </div>
       )}
 
-      <div ref={scrollRef} role="log" aria-live="polite" className="flex-1 overflow-auto">
+      <div ref={scrollRef} onScroll={onScroll} role="log" aria-live="polite" className="flex-1 overflow-auto">
         {rows.length === 0 ? (
           <div className="flex min-h-full items-center justify-center px-4 py-6">
             {viewer ? (
@@ -567,12 +550,12 @@ function PresentationPanel({
 
       {/* Scrolled up to read: a way back to the live sentence, with how
           much was said meanwhile */}
-      {!isAtBottom &&
+      {!following &&
         rows.length > 0 &&
         (newRows > 0 ? (
           <button
             type="button"
-            onClick={scrollToBottom}
+            onClick={toLatest}
             data-new-rows={newRows}
             aria-label={`${t("scroll_to_latest")} (${t("new_items", { count: newRows })})`}
             className="absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-foreground px-3 py-1.5 text-xs font-medium text-background shadow-lg hover:bg-foreground/90"
@@ -583,7 +566,7 @@ function PresentationPanel({
           <Button
             variant="ghost"
             size="icon-sm"
-            onClick={scrollToBottom}
+            onClick={toLatest}
             aria-label={t("scroll_to_latest")}
             data-scroll-latest
             className="absolute bottom-4 right-4 z-20 rounded-full bg-zinc-500/30 text-white shadow-lg backdrop-blur-sm hover:bg-zinc-600/80 hover:text-white"

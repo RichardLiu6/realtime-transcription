@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { ArrowDown, Loader2, Mic, Minus, Pause, Play, Plus, Square, X } from "lucide-react";
 import type { BilingualEntry, SpeakerInfo, TranslationMode } from "@/types/bilingual";
 import { useLanguageName, useLocale, useT, type TranslationKey } from "@/lib/i18n";
+import { useFollowLatest } from "@/lib/useFollowLatest";
 import { useStoredState } from "@/lib/useStoredState";
 import { setStatusBarHidden } from "@/lib/native/statusBar";
 import { meetingLanguages, sameText, sentenceIn, type SentenceText } from "@/lib/meetingLanguages";
@@ -400,37 +401,9 @@ export default function PresentationMode({
   // couldn't be scrolled by hand and on the iPhone stopped repainting after
   // a few seconds (WebKit and masked layers).
   const logRef = useRef<HTMLDivElement>(null);
-  const followingRef = useRef(true);
-  const [following, setFollowing] = useState(true);
-  const onLogScroll = () => {
-    const el = logRef.current;
-    if (!el) return;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-    followingRef.current = atBottom;
-    setFollowing(atBottom);
-  };
-  const toLatest = () => {
-    const el = logRef.current;
-    if (!el) return;
-    followingRef.current = true;
-    setFollowing(true);
-    el.scrollTop = el.scrollHeight;
-  };
+  const { following, follow, toLatest, onScroll: onLogScroll } = useFollowLatest(logRef);
   // After every render (new text, font size, view): stay at the bottom
-  useLayoutEffect(() => {
-    const el = logRef.current;
-    if (el && followingRef.current) el.scrollTop = el.scrollHeight;
-  });
-  // The window or the phone turning: stay at the bottom too
-  useEffect(() => {
-    const el = logRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (followingRef.current) el.scrollTop = el.scrollHeight;
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  useLayoutEffect(follow);
 
   const visible = entries
     .filter((e) => e.isFinal || (!finalOnly && (e.originalText || e.interimOriginal)))
